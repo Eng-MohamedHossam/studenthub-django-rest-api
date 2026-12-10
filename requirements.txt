@@ -1,0 +1,21 @@
+# StudentHub – Python dependencies
+#
+# Every version is pinned with "==" so that your laptop, your teammate's
+# laptop and PythonAnywhere all install exactly the same code. Using "==" is
+# called "pinning": it prevents a future release from silently changing
+# behaviour a week before your exam.
+#
+# These three versions were checked against Python 3.11.9 before being
+# pinned here (Django 6.x requires Python 3.12+, which is why we use the
+# Django 5.2 LTS branch instead).
+#
+# Django 5.2 is a Long Term Support release: it receives security fixes
+# until April 2028.
+Django==5.2.20
+
+# Django REST Framework provides serializers, viewsets, permissions and the
+# token authentication classes used throughout the project.
+djangorestframework==3.18.3
+
+# drf-spectacular generates the OpenAPI schema and the Swagger UI page.
+drf-spectacular==0.30.0

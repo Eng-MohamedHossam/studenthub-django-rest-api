@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+# The virtual environment is created on YOUR machine and must never be
+# pushed to GitHub. It contains thousands of files that are specific to
+# your operating system and Python build.
+.venv/
+venv/
+env/
+
+# Python's compiled bytecode cache. It is regenerated automatically.
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ---------------------------------------------------------------------------
+# Django
+# ---------------------------------------------------------------------------
+# The local SQLite database. It is YOUR data, not source code.
+# Never commit it: it contains user accounts and their hashed passwords.
+db.sqlite3
+db.sqlite3-journal
+
+# Folder produced by "manage.py collectstatic". It can always be rebuilt.
+staticfiles/
+
+# Local media uploads (not used yet, but safe to ignore from the start).
+media/
+
+# ---------------------------------------------------------------------------
+# Secrets
+# ---------------------------------------------------------------------------
+# .env holds real passwords and keys for your own machine.
+# .env.example is the committed template that documents the variable names.
+.env
+.env.*
+!.env.example
+
+# ---------------------------------------------------------------------------
+# Editors and operating systems
+# ---------------------------------------------------------------------------
+.vscode/
+.idea/
+.vs/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ---------------------------------------------------------------------------
+# Logs and local backups
+# ---------------------------------------------------------------------------
+*.log
+db.backup.sqlite3
