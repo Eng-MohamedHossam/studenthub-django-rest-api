@@ -1,0 +1,1992 @@
+{
+  "info": {
+    "_postman_id": "1657bd30-7eef-44fa-b117-12805184bea0",
+    "name": "StudentHub API - Complete Workflow",
+    "description": "A complete, ordered demonstration of the StudentHub REST API: authentication, courses, enrollment, assignments, submissions, grading and the permission boundaries.\n\nRun the collection from start to finish (Collection Runner). Request 00 resets the generated variables and creates a fresh timestamp suffix, so repeated runs do not collide on usernames, e-mails, enrollments or submissions.\n\nNegative requests are expected to return 400, 401, 403 or 404. The tests document the exact expected status for every request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 - Setup & Authentication",
+      "description": "Start here. Request 00 must run first on every collection run.",
+      "item": [
+        {
+          "name": "00 - Start a fresh run (missing token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/courses/",
+            "description": "Expected: 401 Unauthorized.\n\nThis request proves that a protected endpoint rejects anonymous access.\nIt also resets every generated variable. It MUST be the first request of\nevery run: it creates a unique timestamp suffix, generates the four\nusernames/e-mails, and clears old tokens and resource IDs."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Every run gets a unique suffix, so usernames and e-mails never collide.",
+                  "// Running this request again therefore starts a completely fresh workflow.",
+                  "const runId = String(Date.now());",
+                  "pm.environment.set(\"runId\", runId);",
+                  "",
+                  "pm.environment.set(\"studentUsername\", `student_${runId}`);",
+                  "pm.environment.set(\"studentEmail\", `student_${runId}@example.com`);",
+                  "pm.environment.set(\"studentPassword\", \"MangoTree!2026\");",
+                  "",
+                  "pm.environment.set(\"instructorUsername\", `instructor_${runId}`);",
+                  "pm.environment.set(\"instructorEmail\", `instructor_${runId}@example.com`);",
+                  "pm.environment.set(\"instructorPassword\", \"RiverStone!2026\");",
+                  "",
+                  "pm.environment.set(\"otherStudentUsername\", `otherstudent_${runId}`);",
+                  "pm.environment.set(\"otherStudentEmail\", `otherstudent_${runId}@example.com`);",
+                  "pm.environment.set(\"otherStudentPassword\", \"CedarLake!2026\");",
+                  "",
+                  "pm.environment.set(\"otherInstructorUsername\", `otherinstructor_${runId}`);",
+                  "pm.environment.set(\"otherInstructorEmail\", `otherinstructor_${runId}@example.com`);",
+                  "pm.environment.set(\"otherInstructorPassword\", \"AmberField!2026\");",
+                  "",
+                  "// Clear everything produced by an earlier run.",
+                  "[",
+                  "    \"studentUserId\", \"studentToken\",",
+                  "    \"instructorUserId\", \"instructorToken\",",
+                  "    \"otherStudentUserId\", \"otherStudentToken\",",
+                  "    \"otherInstructorUserId\", \"otherInstructorToken\",",
+                  "    \"courseId\", \"enrollmentId\", \"assignmentId\", \"assignmentDeadline\",",
+                  "    \"submissionId\", \"lateAssignmentId\", \"lateDeadline\"",
+                  "].forEach((key) => pm.environment.set(key, \"\"));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 401 Unauthorized\", () => {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test(\"The response explains that authentication is required\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "    pm.expect(body.detail).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "01 - Register student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register/",
+            "description": "Expected: 201 Created.\n\nCreates the main student account. The password is write-only: it is hashed\nby the API and must not appear in the response.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{studentUsername}}\",\n  \"email\": \"{{studentEmail}}\",\n  \"password\": \"{{studentPassword}}\",\n  \"first_name\": \"Sara\",\n  \"last_name\": \"Student\",\n  \"role\": \"STUDENT\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The response describes the new student account\", () => {",
+                  "    pm.expect(body.username).to.eql(pm.environment.get(\"studentUsername\"));",
+                  "    pm.expect(body.email).to.eql(pm.environment.get(\"studentEmail\"));",
+                  "    pm.expect(body.role).to.eql(\"STUDENT\");",
+                  "});",
+                  "",
+                  "pm.test(\"The password is never returned\", () => {",
+                  "    pm.expect(body).to.not.have.property(\"password\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"studentUserId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "02 - Login student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login/",
+            "description": "Expected: 200 OK.\n\nStores the student token in the environment as {{studentToken}}. Every\nstudent request then sends: Authorization: Token {{studentToken}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{studentUsername}}\",\n  \"password\": \"{{studentPassword}}\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Login returns a token and the student profile\", () => {",
+                  "    pm.expect(body).to.have.property(\"token\");",
+                  "    pm.expect(body.token.length).to.be.greaterThan(20);",
+                  "    pm.expect(body.user.username).to.eql(pm.environment.get(\"studentUsername\"));",
+                  "    pm.expect(body.user.role).to.eql(\"STUDENT\");",
+                  "});",
+                  "",
+                  "pm.test(\"The password is not echoed back\", () => {",
+                  "    pm.expect(body.user).to.not.have.property(\"password\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"studentToken\", body.token);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "03 - Register instructor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register/",
+            "description": "Expected: 201 Created.\n\nCreates the instructor who will own the course, assignment and grade.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{instructorUsername}}\",\n  \"email\": \"{{instructorEmail}}\",\n  \"password\": \"{{instructorPassword}}\",\n  \"first_name\": \"Ibrahim\",\n  \"last_name\": \"Instructor\",\n  \"role\": \"INSTRUCTOR\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The response describes the new instructor account\", () => {",
+                  "    pm.expect(body.username).to.eql(pm.environment.get(\"instructorUsername\"));",
+                  "    pm.expect(body.email).to.eql(pm.environment.get(\"instructorEmail\"));",
+                  "    pm.expect(body.role).to.eql(\"INSTRUCTOR\");",
+                  "});",
+                  "",
+                  "pm.test(\"The password is never returned\", () => {",
+                  "    pm.expect(body).to.not.have.property(\"password\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"instructorUserId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "04 - Login instructor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login/",
+            "description": "Expected: 200 OK.\n\nStores the instructor token in {{instructorToken}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{instructorUsername}}\",\n  \"password\": \"{{instructorPassword}}\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Login returns a token and the instructor profile\", () => {",
+                  "    pm.expect(body).to.have.property(\"token\");",
+                  "    pm.expect(body.token.length).to.be.greaterThan(20);",
+                  "    pm.expect(body.user.username).to.eql(pm.environment.get(\"instructorUsername\"));",
+                  "    pm.expect(body.user.role).to.eql(\"INSTRUCTOR\");",
+                  "});",
+                  "",
+                  "pm.test(\"The password is not echoed back\", () => {",
+                  "    pm.expect(body.user).to.not.have.property(\"password\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"instructorToken\", body.token);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "05 - Register outside student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register/",
+            "description": "Expected: 201 Created.\n\nA second student who is NOT enrolled in the main course. Used later to\nprove that another student cannot read or submit to the main student's work.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{otherStudentUsername}}\",\n  \"email\": \"{{otherStudentEmail}}\",\n  \"password\": \"{{otherStudentPassword}}\",\n  \"first_name\": \"Omar\",\n  \"last_name\": \"Outsider\",\n  \"role\": \"STUDENT\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The outsider student account was created\", () => {",
+                  "    pm.expect(body.username).to.eql(pm.environment.get(\"otherStudentUsername\"));",
+                  "    pm.expect(body.role).to.eql(\"STUDENT\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"otherStudentUserId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "06 - Login outside student",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login/",
+            "description": "Expected: 200 OK.\n\nStores {{otherStudentToken}} for the ownership tests.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{otherStudentUsername}}\",\n  \"password\": \"{{otherStudentPassword}}\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The outsider student now has a token\", () => {",
+                  "    pm.expect(body.token.length).to.be.greaterThan(20);",
+                  "    pm.expect(body.user.role).to.eql(\"STUDENT\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"otherStudentToken\", body.token);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "07 - Register outside instructor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/register/",
+            "description": "Expected: 201 Created.\n\nA second instructor who does NOT own the main course. Used later to prove\nthat instructors cannot edit or grade another instructor's resources.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{otherInstructorUsername}}\",\n  \"email\": \"{{otherInstructorEmail}}\",\n  \"password\": \"{{otherInstructorPassword}}\",\n  \"first_name\": \"Nour\",\n  \"last_name\": \"Outsider\",\n  \"role\": \"INSTRUCTOR\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The outsider instructor account was created\", () => {",
+                  "    pm.expect(body.username).to.eql(pm.environment.get(\"otherInstructorUsername\"));",
+                  "    pm.expect(body.role).to.eql(\"INSTRUCTOR\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"otherInstructorUserId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "08 - Login outside instructor",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login/",
+            "description": "Expected: 200 OK.\n\nStores {{otherInstructorToken}} for the ownership tests.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{otherInstructorUsername}}\",\n  \"password\": \"{{otherInstructorPassword}}\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The outsider instructor now has a token\", () => {",
+                  "    pm.expect(body.token.length).to.be.greaterThan(20);",
+                  "    pm.expect(body.user.role).to.eql(\"INSTRUCTOR\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"otherInstructorToken\", body.token);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "09 - Negative: invalid credentials",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/auth/login/",
+            "description": "Expected: 400 Bad Request.\n\nA public login endpoint treats wrong credentials as invalid input, not as a\nmissing authentication token. The message deliberately does not reveal\nwhether the username exists.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{studentUsername}}\",\n  \"password\": \"DefinitelyWrong!2026\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"The API rejects the wrong password\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.detail).to.include(\"Invalid username or password\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01 - Course & Enrollment",
+      "description": "Instructor creates a course; student browses and enrolls.",
+      "item": [
+        {
+          "name": "10 - Instructor creates a course",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/",
+            "description": "Expected: 201 Created.\n\nThe instructor field is not sent. The API takes it from the token, so a\nclient cannot create a course in somebody else's name.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Web Development {{runId}}\",\n  \"description\": \"A course created by the Postman workflow.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The course belongs to the logged-in instructor\", () => {",
+                  "    pm.expect(body.instructor).to.eql(Number(pm.environment.get(\"instructorUserId\")));",
+                  "    pm.expect(body.instructor_username).to.eql(pm.environment.get(\"instructorUsername\"));",
+                  "});",
+                  "",
+                  "pm.environment.set(\"courseId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "11 - Student views the course catalogue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/",
+            "description": "Expected: 200 OK.\n\nEvery authenticated user may read the course catalogue; only instructors\nmay create courses and only the owner may edit or delete one."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The catalogue contains the new course\", () => {",
+                  "    pm.expect(body).to.be.an(\"array\");",
+                  "    const ids = body.map((course) => course.id);",
+                  "    pm.expect(ids).to.include(Number(pm.environment.get(\"courseId\")));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "12 - Student enrolls in the course",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/enrollments/",
+            "description": "Expected: 201 Created.\n\nThe body contains only \"course\". The student is filled in from the token.\nThe API stores the new enrollment's id in {{enrollmentId}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course\": {{courseId}}\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The student is the token user, not a value from the request body\", () => {",
+                  "    pm.expect(body.student).to.eql(Number(pm.environment.get(\"studentUserId\")));",
+                  "    pm.expect(body.course).to.eql(Number(pm.environment.get(\"courseId\")));",
+                  "});",
+                  "",
+                  "pm.environment.set(\"enrollmentId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "13 - Student views own enrollments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/enrollments/",
+            "description": "Expected: 200 OK.\n\nThe queryset filters enrollments to the token user. The student must never\nsee another student's enrollment in this list."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The list contains only the student's own enrollment\", () => {",
+                  "    pm.expect(body).to.be.an(\"array\");",
+                  "    const ids = body.map((row) => row.id);",
+                  "    pm.expect(ids).to.include(Number(pm.environment.get(\"enrollmentId\")));",
+                  "    pm.expect(",
+                  "        body.every((row) => row.student === Number(pm.environment.get(\"studentUserId\")))",
+                  "    ).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "14 - Instructor views enrollments in own course",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/enrollments/",
+            "description": "Expected: 200 OK.\n\nAn instructor may read enrollments for courses they teach, but cannot\ncreate or delete them."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The instructor can see enrollment in their own course\", () => {",
+                  "    const ids = body.map((row) => row.id);",
+                  "    pm.expect(ids).to.include(Number(pm.environment.get(\"enrollmentId\")));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 - Assignment, Submission & Grading",
+      "description": "The main happy path: assignment, submission, grading, verification.",
+      "item": [
+        {
+          "name": "15 - Instructor creates an assignment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/assignments/",
+            "description": "Expected: 201 Created.\n\nThe pre-request script generates a future ISO deadline. The course must\nbelong to the calling instructor; the serializer rejects any other course.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Build a REST API {{runId}}\",\n  \"description\": \"Submit a short API design document.\",\n  \"course\": {{courseId}},\n  \"deadline\": \"{{assignmentDeadline}}\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A real deadline one week from now, in the ISO format Django expects.",
+                  "const deadline = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();",
+                  "pm.environment.set(\"assignmentDeadline\", deadline);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The assignment belongs to the chosen course\", () => {",
+                  "    pm.expect(body.course).to.eql(Number(pm.environment.get(\"courseId\")));",
+                  "    pm.expect(body.course_title).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"assignmentId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "16 - Student views assignments for the enrolled course",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/assignments/",
+            "description": "Expected: 200 OK.\n\nThe assignment queryset only contains assignments whose course has an\nenrollment for the calling student."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The enrolled student can see the assignment\", () => {",
+                  "    const ids = body.map((row) => row.id);",
+                  "    pm.expect(ids).to.include(Number(pm.environment.get(\"assignmentId\")));",
+                  "});",
+                  "",
+                  "pm.test(\"Only assignments from the enrolled course are listed\", () => {",
+                  "    pm.expect(",
+                  "        body.every((row) => row.course === Number(pm.environment.get(\"courseId\")))",
+                  "    ).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "17 - Student submits the assignment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/",
+            "description": "Expected: 201 Created.\n\nThe student is taken from the token and the grade starts as null. The API\nchecks enrollment, duplicates and the deadline before saving.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignment\": {{assignmentId}},\n  \"content\": \"This is my submission for the StudentHub workflow.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The submission belongs to the token user and starts ungraded\", () => {",
+                  "    pm.expect(body.student).to.eql(Number(pm.environment.get(\"studentUserId\")));",
+                  "    pm.expect(body.assignment).to.eql(Number(pm.environment.get(\"assignmentId\")));",
+                  "    pm.expect(body.grade).to.eql(null);",
+                  "});",
+                  "",
+                  "pm.environment.set(\"submissionId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "18 - Instructor views submissions in own course",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/",
+            "description": "Expected: 200 OK.\n\nThe instructor list only contains submissions from courses they teach.\nThe saved {{submissionId}} must be present with the student's username."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "const submissionId = Number(pm.environment.get(\"submissionId\"));",
+                  "",
+                  "pm.test(\"The instructor sees the submission in their course\", () => {",
+                  "    const ids = body.map((row) => row.id);",
+                  "    pm.expect(ids).to.include(submissionId);",
+                  "});",
+                  "",
+                  "pm.test(\"The submission includes the student's username\", () => {",
+                  "    const row = body.find((item) => item.id === submissionId);",
+                  "    pm.expect(row.student_username).to.eql(pm.environment.get(\"studentUsername\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "19 - Student views own submission",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/",
+            "description": "Expected: 200 OK.\n\nThe student can read their own submission while it is still ungraded."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The student reads their own ungraded submission\", () => {",
+                  "    pm.expect(body.id).to.eql(Number(pm.environment.get(\"submissionId\")));",
+                  "    pm.expect(body.student).to.eql(Number(pm.environment.get(\"studentUserId\")));",
+                  "    pm.expect(body.grade).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "20 - Instructor grades the submission",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/grade/",
+            "description": "Expected: 200 OK.\n\nGrading is a custom action, not a writable field on the student serializer.\nOnly the instructor who owns the course may call it. The grade must be\nbetween 0 and 100.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grade\": 90,\n  \"feedback\": \"Good structure. Keep the error handling.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The instructor's grade and feedback are stored\", () => {",
+                  "    pm.expect(body.id).to.eql(Number(pm.environment.get(\"submissionId\")));",
+                  "    pm.expect(body.grade).to.eql(90);",
+                  "    pm.expect(body.feedback).to.include(\"Good structure\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "21 - Student verifies the updated result",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/",
+            "description": "Expected: 200 OK.\n\nThe student now sees grade 90 and the instructor's feedback. The grade\ncannot be changed by the student afterwards."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200 OK\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test(\"The student now sees the grade and feedback\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.id).to.eql(Number(pm.environment.get(\"submissionId\")));",
+                  "    pm.expect(body.grade).to.eql(90);",
+                  "    pm.expect(body.feedback).to.include(\"Good structure\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 - Negative & Permission Tests",
+      "description": "Expected failures that prove the server enforces roles, ownership, uniqueness and deadlines.",
+      "item": [
+        {
+          "name": "22 - Instructor creates a past-deadline assignment (fixture)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/assignments/",
+            "description": "Expected: 201 Created.\n\nThis is setup for the late-submission test. Creating an assignment with a\npast deadline is allowed; what is rejected is a student's late submission.\nThe pre-request script writes yesterday's date to {{lateDeadline}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Past deadline fixture {{runId}}\",\n  \"description\": \"Used only to demonstrate that late submissions are rejected.\",\n  \"course\": {{courseId}},\n  \"deadline\": \"{{lateDeadline}}\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// This fixture exists only to prove that a past deadline is rejected.",
+                  "const lateDeadline = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();",
+                  "pm.environment.set(\"lateDeadline\", lateDeadline);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201 Created\", () => {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"The past-deadline fixture was created\", () => {",
+                  "    pm.expect(body.course).to.eql(Number(pm.environment.get(\"courseId\")));",
+                  "    pm.expect(body.deadline).to.be.a(\"string\");",
+                  "});",
+                  "",
+                  "pm.environment.set(\"lateAssignmentId\", body.id);"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "23 - Wrong role: student creates a course",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/",
+            "description": "Expected: 403 Forbidden.\n\nThe caller is authenticated but has the STUDENT role. Course creation is\ninstructor-only, and the server refuses it before the serializer runs.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"A student cannot own this course\",\n  \"description\": \"Negative permission test.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "",
+                  "pm.test(\"A student cannot create a course\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "    pm.expect(body.detail).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "24 - Wrong role: instructor enrolls",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/enrollments/",
+            "description": "Expected: 403 Forbidden.\n\nInstructors do not have enrollments in this system. The role check happens\nbefore any data validation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course\": {{courseId}}\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "",
+                  "pm.test(\"An instructor cannot enroll as a student\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "25 - Wrong role: instructor submits",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/",
+            "description": "Expected: 403 Forbidden.\n\nOnly students may submit work, regardless of which course they teach.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignment\": {{assignmentId}},\n  \"content\": \"An instructor cannot submit as a student.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "",
+                  "pm.test(\"An instructor cannot create a submission\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "26 - Wrong role: student grades",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/grade/",
+            "description": "Expected: 403 Forbidden.\n\nThe student owns the submission, but grading is instructor-only. This is\ndifferent from reading or editing their own answer.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grade\": 100,\n  \"feedback\": \"A student cannot grade themselves.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "",
+                  "pm.test(\"A student cannot grade a submission\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.detail).to.include(\"Only the instructor\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "27 - Duplicate enrollment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/enrollments/",
+            "description": "Expected: 400 Bad Request.\n\nThe serializer returns a friendly field error. The database UNIQUE\nconstraint on (student, course) is the second layer behind it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course\": {{courseId}}\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"The API explains the duplicate enrollment\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"course\");",
+                  "    pm.expect(body.course[0]).to.include(\"already enrolled\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "28 - Duplicate submission",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/",
+            "description": "Expected: 400 Bad Request.\n\nOne student may submit an assignment only once. The database UNIQUE\nconstraint on (assignment, student) remains the final authority.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignment\": {{assignmentId}},\n  \"content\": \"A second answer must be rejected.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"The API explains the duplicate submission\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"assignment\");",
+                  "    pm.expect(body.assignment[0]).to.include(\"already submitted\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "29 - Late submission",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/",
+            "description": "Expected: 400 Bad Request.\n\nThe student is enrolled, but the assignment's deadline is yesterday. The\nserializer rejects the submission with a clear message.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignment\": {{lateAssignmentId}},\n  \"content\": \"This arrives one day too late.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"The API rejects work sent after the deadline\", () => {",
+                  "    const body = pm.response.json();",
+                  "    const detail = Array.isArray(body.detail) ? body.detail[0] : body.detail;",
+                  "    pm.expect(detail).to.include(\"deadline\");",
+                  "    pm.expect(detail).to.include(\"passed\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "30 - Invalid grade: 150",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/grade/",
+            "description": "Expected: 400 Bad Request.\n\nThe grading serializer limits the value to 0-100. The database CHECK\nconstraint is the second layer for anything that bypasses the API.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grade\": 150,\n  \"feedback\": \"This value is out of range.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"The serializer rejects a grade outside 0-100\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"grade\");",
+                  "    pm.expect(body.grade[0]).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "31 - Invalid grade: -5",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{instructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/grade/",
+            "description": "Expected: 400 Bad Request.\n\nA second out-of-range value proves the lower bound is enforced too.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grade\": -5,\n  \"feedback\": \"This value is below zero.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"The serializer rejects a grade outside 0-100\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"grade\");",
+                  "    pm.expect(body.grade[0]).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "32 - Unauthorized: outside student reads main submission",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{otherStudentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/",
+            "description": "Expected: 404 Not Found.\n\nThe outsider is a valid student, but the submission is not theirs. The\nqueryset hides the row entirely, so the API does not reveal its content or\neven confirm that the id exists."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404 Not Found\", () => {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test(\"Another student's submission is hidden, not merely denied\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "    pm.expect(body).to.not.have.property(\"content\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "33 - Unauthorized: outside student reads main assignment",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{otherStudentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/assignments/{{assignmentId}}/",
+            "description": "Expected: 404 Not Found.\n\nThe outsider is not enrolled in the assignment's course, so the assignment\nnever enters their queryset."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404 Not Found\", () => {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test(\"An assignment from a course the outsider did not join is hidden\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "    pm.expect(body).to.not.have.property(\"title\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "34 - Unauthorized: outside instructor grades main submission",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{otherInstructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/grade/",
+            "description": "Expected: 404 Not Found.\n\nA different instructor cannot even see the submission because the queryset\nfilters to their own courses. 404 intentionally hides its existence.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grade\": 100,\n  \"feedback\": \"Another instructor cannot grade this.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404 Not Found\", () => {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "pm.test(\"An instructor cannot see, let alone grade, another course's submission\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "    pm.expect(body).to.not.have.property(\"grade\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "35 - Unauthorized: outside instructor edits main course",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{otherInstructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/{{courseId}}/",
+            "description": "Expected: 403 Forbidden.\n\nCourses are readable by every authenticated user, so the row is visible.\nThe object permission rejects the write because the caller is not the\ncourse's instructor.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Hijacked by another instructor\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "",
+                  "pm.test(\"The course is visible, but only its owner may edit it\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "36 - Unauthorized: outside instructor creates assignment in main course",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{otherInstructorToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/assignments/",
+            "description": "Expected: 400 Bad Request.\n\nThe role is correct (instructor), but the chosen course is not theirs. The\nserializer returns a field error before any assignment is created.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Wrong course ownership\",\n  \"description\": \"This assignment must not be created.\",\n  \"course\": {{courseId}},\n  \"deadline\": \"{{assignmentDeadline}}\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"An instructor cannot publish work inside another instructor's course\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"course\");",
+                  "    pm.expect(body.course[0]).to.include(\"courses you teach\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "37 - Unauthorized: outside student submits to main assignment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{otherStudentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/",
+            "description": "Expected: 400 Bad Request.\n\nThe student role is correct, but the student is not enrolled in this\ncourse. Data validation rejects the submission.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"assignment\": {{assignmentId}},\n  \"content\": \"I am not enrolled in this course.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"A student cannot submit work for a course they did not join\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"assignment\");",
+                  "    pm.expect(body.assignment[0]).to.include(\"not enrolled\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "38 - Student cannot edit after grading",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/",
+            "description": "Expected: 400 Bad Request.\n\nA graded submission is frozen. This closes the loophole of submitting a\ndraft before the deadline and rewriting it after grading.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Trying to change the answer after grading.\"\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"A graded submission is frozen\", () => {",
+                  "    const body = pm.response.json();",
+                  "    const detail = Array.isArray(body.detail) ? body.detail[0] : body.detail;",
+                  "    pm.expect(detail).to.include(\"graded\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "39 - Student cannot set a grade through the submission endpoint",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/submissions/{{submissionId}}/",
+            "description": "Expected: 400 Bad Request.\n\ngrade and feedback are read-only on the student serializer, and the\nserializer explicitly rejects them rather than silently ignoring them.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grade\": 100\n}\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400 Bad Request\", () => {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test(\"A student cannot set a grade through the submission serializer\", () => {",
+                  "    const body = pm.response.json();",
+                  "    const detail = Array.isArray(body.detail) ? body.detail[0] : body.detail;",
+                  "    pm.expect(detail).to.include(\"grade\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "40 - Negative: missing token",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/submissions/",
+            "description": "Expected: 401 Unauthorized.\n\nA protected endpoint without credentials. This is an authentication\nfailure, not a permission failure."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 401 Unauthorized\", () => {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test(\"A protected endpoint without a token returns 401\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "41 - Negative: invalid token",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token definitely-not-a-real-token"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/",
+            "description": "Expected: 401 Unauthorized.\n\nA made-up token cannot identify a user. It is rejected before any role or\nownership check runs."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 401 Unauthorized\", () => {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test(\"A malformed token is rejected\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "42 - Unauthorized: student deletes the course",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Token {{studentToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/courses/{{courseId}}/",
+            "description": "Expected: 403 Forbidden.\n\nThe course is readable by the student, so the row is visible. Only the\nowning instructor may delete it."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403 Forbidden\", () => {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "",
+                  "pm.test(\"A student cannot delete a course\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"detail\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ],
+  "auth": {
+    "type": "noauth"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    }
+  ]
+}
