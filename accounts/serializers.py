@@ -153,3 +153,27 @@ class UserSerializer(serializers.ModelSerializer):
             "last_name",
             "date_joined",
         ]
+
+
+class LoginSerializer(serializers.Serializer):
+    """
+    Input for POST /api/auth/login/.
+
+    WHY A PLAIN Serializer AND NOT A ModelSerializer?
+    Logging in does not create or update a row. It only validates that two
+    strings are present, so a plain Serializer is the honest tool. A
+    ModelSerializer would imply that User objects are being written.
+
+    "password" is write_only so that it can never be echoed back in an error
+    response or in the Swagger example response.
+    """
+
+    username = serializers.CharField(
+        help_text="The username chosen at registration.",
+    )
+
+    password = serializers.CharField(
+        write_only=True,
+        style={"input_type": "password"},
+        help_text="The account password.",
+    )

@@ -33,7 +33,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 #
 # The next three are third-party packages from requirements.txt:
 #   rest_framework          -> Django REST Framework (serializers, viewsets...)
-#   rest_framework.authtoken-> stores the login tokens (activated in Phase 5)
+#   rest_framework.authtoken-> stores the login tokens issued in Phase 4
 #   drf_spectacular         -> OpenAPI schema + Swagger UI (Phase 6)
 #
 # The last three are OUR apps. Each one owns one part of the domain:
@@ -106,7 +106,7 @@ MIDDLEWARE = [
 # URLs, templates and WSGI/ASGI
 # ---------------------------------------------------------------------------
 # ROOT_URLCONF names the Python module that holds the main urlpatterns list.
-# Phase 4 will add the API routes to config/urls.py.
+# config/urls.py connects the admin and the API routes added in Phase 4.
 ROOT_URLCONF = "config.urls"
 
 # Django's admin pages and its error pages use templates. APP_DIRS tells

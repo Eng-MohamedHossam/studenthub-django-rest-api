@@ -1,21 +1,45 @@
 """
-Permission classes for the accounts app.
+Reusable role permissions for the accounts app.
 
 RESPONSIBILITY
 --------------
-Permissions answer the question "is this user allowed to do this?".
+A permission class answers one question: "may this user call this view?".
 
-Two different checks are needed, and both happen on the SERVER:
+DRF calls has_permission() on EVERY request, before the view body runs, and
+turns a False result into:
 
-  1. Role check (has_permission) - "is this user an INSTRUCTOR?".
-     Used by views such as course creation.
+    401 Unauthorized  if the request had no valid credentials
+    403 Forbidden     if the caller is authenticated but the rule fails
 
-  2. Object check (has_object_permission) - "does this specific course belong
-     to this instructor?". Used when editing or deleting one row.
-
-Hiding a button in Postman or Swagger is never enough: anybody can send the
-same HTTP request with curl. The classes in this file are what actually stop
-them.
-
-IMPLEMENTED IN PHASE 4 (used by every app's views in Phase 5).
+These two classes are role tests, so they are reusable everywhere: another
+app's view only needs permission_classes = [IsAuthenticated, IsInstructor].
 """
+
+from rest_framework.permissions import BasePermission
+
+
+class IsStudent(BasePermission):
+    """Allow the request only when the authenticated user has the STUDENT role."""
+
+    # DRF uses this text in the 403 response body.
+    message = "Only students can perform this action."
+
+    def has_permission(self, request, view):
+        # The order matters: "request.user and request.user.is_authenticated"
+        # short-circuits for anonymous visitors. An AnonymousUser object has
+        # no is_student attribute, so checking it first would raise an
+        # AttributeError instead of returning a clean 403.
+        if not request.user or not request.user.is_authenticated:
+            return False
+        return request.user.is_student
+
+
+class IsInstructor(BasePermission):
+    """Allow the request only when the authenticated user has the INSTRUCTOR role."""
+
+    message = "Only instructors can perform this action."
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        return request.user.is_instructor

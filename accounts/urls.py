@@ -3,14 +3,24 @@ URL routes for the accounts app.
 
 RESPONSIBILITY
 --------------
-This file maps URL paths to the views defined in accounts/views.py, for
-example:
+Map the two function-based views to public paths:
 
-    path("register/", register_view, name="register")
-    path("login/", login_view, name="login")
+    POST /api/auth/register/
+    POST /api/auth/login/
 
-config/urls.py includes this file under the prefix "api/auth/", so the final
-public URL becomes /api/auth/register/.
+config/urls.py includes this file under the prefix "api/auth/", so the paths
+written here are relative to that prefix.
 
-IMPLEMENTED IN PHASE 4.
+WHY NO ROUTER HERE?
+A router generates CRUD routes for a ViewSet. These two endpoints are single
+functions, so plain path() entries are the honest description of the API.
 """
+
+from django.urls import path
+
+from .views import login_view, register_view
+
+urlpatterns = [
+    path("register/", register_view, name="register"),
+    path("login/", login_view, name="login"),
+]
