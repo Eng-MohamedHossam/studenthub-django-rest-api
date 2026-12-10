@@ -59,29 +59,22 @@ INSTALLED_APPS = [
 # ---------------------------------------------------------------------------
 # Custom user model
 # ---------------------------------------------------------------------------
-# PHASE 2 INSERTS ONE LINE HERE:
+# This ONE line tells every part of Django (authentication, the admin, the
+# token table, every foreign key) to use accounts.User instead of Django's
+# built-in auth.User.
 #
-#     AUTH_USER_MODEL = "accounts.User"
+# WHY IT MUST BE SET BEFORE THE FIRST MIGRATION:
+# Django writes the user table's name into its migration history the first
+# time "manage.py migrate" runs, and the token table, admin log and every
+# user ForeignKey point at that table. Switching later would mean deleting the
+# database, every migration file, and starting the project again. Setting it
+# now - while no migration exists - makes the change free.
 #
-# WHY IS IT NOT HERE YET?
-# It was tested in Phase 1, exactly as planned, and Django refused to start:
-# every management command imports django.contrib.auth during start-up, and
-# the admin's autodiscover imports it immediately, so Django looks the model
-# up and aborts with
-#
-#     ImproperlyConfigured: AUTH_USER_MODEL refers to model 'accounts.User'
-#     that has not been installed
-#
-# That is not a warning we can ignore: "manage.py check", "runserver" and
-# even "migrate" all fail, which would leave Phase 1 with an unrunnable
-# project. The setting and the model therefore belong together.
-#
-# DOES THIS BREAK THE ORDERING RULE? No. The rule is that the custom user
-# model must exist BEFORE THE FIRST MIGRATION. No migration has been created
-# or applied yet (accounts/migrations contains only __init__.py, and there is
-# no database file), so Phase 2 can still add the model and the setting and
-# migrate afterwards. The built-in auth.User table never gets created, and no
-# database reset will ever be necessary.
+# It is written here now because the model it names (accounts.User) exists.
+# Setting it before the class existed made every management command fail with
+# "AUTH_USER_MODEL refers to model 'accounts.User' that has not been
+# installed", because Django resolves the user model during start-up.
+AUTH_USER_MODEL = "accounts.User"
 
 
 # ---------------------------------------------------------------------------
