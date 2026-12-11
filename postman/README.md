@@ -12,6 +12,15 @@ Nothing in the Django project is modified by this folder. The collection uses
 the endpoints, serializers, permissions and token authentication that already
 exist in the codebase.
 
+## API documentation
+
+The same API is documented interactively at
+`http://127.0.0.1:8000/api/docs/` (Swagger UI) and as a generated OpenAPI
+document at `http://127.0.0.1:8000/api/schema/`. In Swagger, click
+**Authorize** and enter `Token <token>` (the word `Token`, one space, then the
+key). See the root [`README.md`](../README.md) for the full endpoint and
+permission matrix.
+
 ---
 
 ## 1. Start the API

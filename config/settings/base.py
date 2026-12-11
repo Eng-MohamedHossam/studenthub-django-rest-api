@@ -212,13 +212,72 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "StudentHub API",
     "DESCRIPTION": (
-        "REST API for managing university courses, enrollments, assignments "
-        "and submissions.\n\n"
-        "Authentication: call POST /api/auth/login/ to obtain a token, then "
-        "click the Authorize button and enter: Token <your-token>"
+        "REST API for university courses, enrollments, assignments, "
+        "submissions and grading.\n\n"
+        "## Authentication\n"
+        "Only `POST /api/auth/register/` and `POST /api/auth/login/` are "
+        "public API endpoints. Every other API endpoint requires a DRF "
+        "token:\n\n"
+        "1. Call `POST /api/auth/login/` with a username and password.\n"
+        "2. Copy the `token` value from the response.\n"
+        "3. Click **Authorize** and enter `Token <token>` - the word "
+        "`Token`, one space, then the key.\n\n"
+        "## Permissions and status codes\n"
+        "- **400** invalid data or a business rule (wrong login, duplicate "
+        "enrollment/submission, late work, grade outside 0-100).\n"
+        "- **401** no token, or an invalid token.\n"
+        "- **403** a valid token, but the role or ownership rule forbids the "
+        "action on a row the caller can already see.\n"
+        "- **404** the row does not exist, or `get_queryset()` hides it on "
+        "purpose so the API does not confirm that it exists.\n\n"
+        "The documentation routes themselves are public: `/api/schema/` "
+        "(OpenAPI JSON/YAML) and `/api/docs/` (Swagger UI)."
     ),
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    # Show the stable operationId next to each operation, and keep a direct
+    # link to the expanded operation in the address bar. Both are useful when
+    # demonstrating that every operation has a unique id.
+    "SWAGGER_UI_SETTINGS": {
+        "deepLinking": True,
+        "displayOperationId": True,
+    },
+    "TAGS": [
+        {
+            "name": "auth",
+            "description": (
+                "Public registration and login. These are the only API "
+                "endpoints that do not need a token."
+            ),
+        },
+        {
+            "name": "courses",
+            "description": (
+                "The course catalogue. Any authenticated user may read; only "
+                "the owning instructor may create, edit or delete."
+            ),
+        },
+        {
+            "name": "enrollments",
+            "description": (
+                "Students join courses. Students see their own enrollments; "
+                "instructors see enrollments in the courses they teach."
+            ),
+        },
+        {
+            "name": "assignments",
+            "description": (
+                "Assignments inside courses. Students see assignments for "
+                "courses they joined; instructors manage their own courses."
+            ),
+        },
+        {
+            "name": "submissions",
+            "description": (
+                "Student answers and the separate instructor grading action."
+            ),
+        },
+    ],
 }
 
 

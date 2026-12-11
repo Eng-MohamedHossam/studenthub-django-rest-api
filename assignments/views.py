@@ -22,10 +22,23 @@ The second one is what turns "you may not see this" into a clean 404 instead
 of a 403 that confirms the row exists.
 """
 
+from drf_spectacular.utils import (
+    OpenApiExample,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
+from config.schema import (
+    error,
+    forbidden,
+    forbidden_owner,
+    not_found,
+    unauthorized,
+)
 
 from .models import Assignment, Submission
 from .permissions import (
@@ -40,6 +53,130 @@ from .serializers import (
 )
 
 
+@extend_schema(tags=["assignments"])
+@extend_schema_view(
+    list=extend_schema(
+        summary="List visible assignments",
+        description=(
+            "**Access:** any authenticated user, but the rows depend on the "
+            "role.\n\n"
+            "- A **student** sees assignments for courses they are enrolled "
+            "in.\n"
+            "- An **instructor** sees assignments for courses they teach.\n\n"
+            "The filtering is done by `get_queryset()`; no query parameter can "
+            "widen it."
+        ),
+        responses={
+            200: AssignmentSerializer(many=True),
+            401: unauthorized(),
+        },
+    ),
+    retrieve=extend_schema(
+        summary="Retrieve one assignment",
+        description=(
+            "**Access:** a student enrolled in the assignment's course, or "
+            "the instructor who owns that course. Other rows are filtered out "
+            "and return 404."
+        ),
+        responses={
+            200: AssignmentSerializer,
+            401: unauthorized(),
+            404: not_found(),
+        },
+    ),
+    create=extend_schema(
+        summary="Create an assignment (course instructor only)",
+        description=(
+            "**Access:** INSTRUCTOR role only, and the chosen `course` must "
+            "belong to that instructor.\n\n"
+            "A student receives 403. An instructor who names another "
+            "instructor's course receives 400 from the serializer."
+        ),
+        responses={
+            201: AssignmentSerializer,
+            400: error(
+                "The body is invalid, or the chosen course is not taught by "
+                "the caller.",
+                {
+                    "course": [
+                        "You can only create assignments for courses you "
+                        "teach."
+                    ]
+                },
+            ),
+            401: unauthorized(),
+            403: forbidden("Only instructors can perform this action."),
+        },
+        examples=[
+            OpenApiExample(
+                "Instructor creates an assignment",
+                value={
+                    "title": "Build a REST API",
+                    "description": "Submit a short API design document.",
+                    "course": 1,
+                    "deadline": "2026-12-20T23:59:00Z",
+                },
+                request_only=True,
+            )
+        ],
+    ),
+    update=extend_schema(
+        summary="Replace an assignment (course owner only)",
+        description=(
+            "**Access:** only the instructor who owns the assignment's "
+            "course.\n\n"
+            "An assignment cannot be moved to another course; sending a "
+            "different `course` returns 400."
+        ),
+        responses={
+            200: AssignmentSerializer,
+            400: error(
+                "The body is invalid, or the assignment is being moved to "
+                "another course.",
+                {
+                    "course": [
+                        "An assignment cannot be moved to another course."
+                    ]
+                },
+            ),
+            401: unauthorized(),
+            403: forbidden_owner(),
+            404: not_found(),
+        },
+    ),
+    partial_update=extend_schema(
+        summary="Partially update an assignment (course owner only)",
+        description=(
+            "**Access:** only the instructor who owns the assignment's "
+            "course. Send only the fields that should change; the assignment "
+            "cannot be moved to another course."
+        ),
+        responses={
+            200: AssignmentSerializer,
+            400: error(
+                "The body is invalid, or the assignment is being moved to "
+                "another course."
+            ),
+            401: unauthorized(),
+            403: forbidden_owner(),
+            404: not_found(),
+        },
+    ),
+    destroy=extend_schema(
+        summary="Delete an assignment (course owner only)",
+        description=(
+            "**Access:** only the instructor who owns the assignment's "
+            "course. Deleting an assignment also deletes its submissions "
+            "(database CASCADE)."
+        ),
+        responses={
+            204: None,
+            401: unauthorized(),
+            403: forbidden_owner(),
+            404: not_found(),
+        },
+    ),
+)
 class AssignmentViewSet(viewsets.ModelViewSet):
     """
     /api/assignments/ and /api/assignments/<id>/
@@ -89,6 +226,118 @@ class AssignmentViewSet(viewsets.ModelViewSet):
         return queryset.filter(course__enrollments__student=user)
 
 
+@extend_schema(tags=["submissions"])
+@extend_schema_view(
+    list=extend_schema(
+        summary="List visible submissions",
+        description=(
+            "**Access:** any authenticated user, but the rows depend on the "
+            "role.\n\n"
+            "- A **student** sees only their own submissions.\n"
+            "- An **instructor** sees submissions for courses they teach.\n\n"
+            "The filtering is done by `get_queryset()`; no query parameter can "
+            "widen it. `DELETE` is not offered for submissions and returns "
+            "405."
+        ),
+        responses={
+            200: SubmissionSerializer(many=True),
+            401: unauthorized(),
+        },
+    ),
+    retrieve=extend_schema(
+        summary="Retrieve one submission",
+        description=(
+            "**Access:** the student who wrote the submission, or the "
+            "instructor who owns its course. Other rows are filtered out and "
+            "return 404."
+        ),
+        responses={
+            200: SubmissionSerializer,
+            401: unauthorized(),
+            404: not_found(),
+        },
+    ),
+    create=extend_schema(
+        summary="Submit an assignment (student only)",
+        description=(
+            "**Access:** STUDENT role only.\n\n"
+            "Send only `assignment` and `content`. `student` is read-only and "
+            "is taken from the token. `grade` and `feedback` cannot be sent "
+            "here.\n\n"
+            "The submission is rejected with 400 when the student is not "
+            "enrolled, has already submitted this assignment, or the deadline "
+            "has passed. An instructor receives 403."
+        ),
+        responses={
+            201: SubmissionSerializer,
+            400: error(
+                "The assignment is invalid, the student is not enrolled, the "
+                "student already submitted, the deadline has passed, or the "
+                "body contains a read-only identity/grade field.",
+                {
+                    "assignment": [
+                        "You have already submitted this assignment."
+                    ]
+                },
+            ),
+            401: unauthorized(),
+            403: forbidden("Only students can perform this action."),
+        },
+        examples=[
+            OpenApiExample(
+                "Student submits assignment 1",
+                value={
+                    "assignment": 1,
+                    "content": "This is my submission for the assignment.",
+                },
+                request_only=True,
+            )
+        ],
+    ),
+    update=extend_schema(
+        summary="Replace a submission (student owner only)",
+        description=(
+            "**Access:** only the student who wrote the submission.\n\n"
+            "An instructor can read the submission but cannot edit it (403). "
+            "A graded submission is frozen, and the deadline still applies "
+            "(400). The submission cannot be moved to another assignment."
+        ),
+        responses={
+            200: SubmissionSerializer,
+            400: error(
+                "The body is invalid, the submission is already graded, the "
+                "deadline has passed, or the assignment is being changed.",
+                {
+                    "detail": (
+                        "This submission has already been graded and can no "
+                        "longer be edited."
+                    )
+                },
+            ),
+            401: unauthorized(),
+            403: forbidden_owner(),
+            404: not_found(),
+        },
+    ),
+    partial_update=extend_schema(
+        summary="Partially update a submission (student owner only)",
+        description=(
+            "**Access:** only the student who wrote the submission. Send only "
+            "the fields that should change; the same deadline and graded-"
+            "submission rules apply."
+        ),
+        responses={
+            200: SubmissionSerializer,
+            400: error(
+                "The body is invalid, the submission is already graded, the "
+                "deadline has passed, or the assignment is being changed."
+            ),
+            401: unauthorized(),
+            403: forbidden_owner(),
+            404: not_found(),
+        },
+    ),
+)
 class SubmissionViewSet(viewsets.ModelViewSet):
     """
     /api/submissions/ and /api/submissions/<id>/
@@ -133,6 +382,62 @@ class SubmissionViewSet(viewsets.ModelViewSet):
 
         return queryset.filter(student=user)
 
+    @extend_schema(
+        tags=["submissions"],
+        operation_id="submissions_grade",
+        summary="Grade a submission (course instructor only)",
+        description=(
+            "**Custom action:** `POST /api/submissions/{id}/grade/`.\n\n"
+            "**Access:** only the instructor who owns the submission's "
+            "course.\n\n"
+            "- A student receives 403 (authenticated, wrong role).\n"
+            "- Another instructor receives 404 because the submission is "
+            "hidden by `get_queryset()`.\n\n"
+            "Send `grade` (integer 0-100, required) and optional `feedback`. "
+            "Grading changes only these two fields; the student's `content` "
+            "is untouched. After grading, the student can no longer edit the "
+            "submission."
+        ),
+        request=GradeSubmissionSerializer,
+        responses={
+            200: SubmissionSerializer,
+            400: error(
+                "The grade is missing or outside 0-100.",
+                {"grade": ["Ensure this value is less than or equal to 100."]},
+            ),
+            401: unauthorized(),
+            403: forbidden(
+                "Only the instructor who owns the course can grade its "
+                "submissions."
+            ),
+            404: not_found(),
+        },
+        examples=[
+            OpenApiExample(
+                "Instructor grades the submission",
+                value={
+                    "grade": 90,
+                    "feedback": "Good structure. Keep the error handling.",
+                },
+                request_only=True,
+            ),
+            OpenApiExample(
+                "Updated submission",
+                value={
+                    "id": 1,
+                    "assignment": 1,
+                    "assignment_title": "Build a REST API",
+                    "student": 2,
+                    "student_username": "sara",
+                    "content": "This is my submission for the assignment.",
+                    "submitted_at": "2026-12-11T10:00:00Z",
+                    "grade": 90,
+                    "feedback": "Good structure. Keep the error handling.",
+                },
+                response_only=True,
+            ),
+        ],
+    )
     @action(
         detail=True,
         methods=["post"],

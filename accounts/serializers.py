@@ -155,6 +155,20 @@ class UserSerializer(serializers.ModelSerializer):
         ]
 
 
+class LoginResponseSerializer(serializers.Serializer):
+    """
+    Read-only shape of a successful login response.
+
+    This serializer is not used to validate input or save anything. It exists
+    so drf-spectacular can document the exact response of
+    POST /api/auth/login/ as {"token": "...", "user": {...}} instead of
+    guessing an empty object.
+    """
+
+    token = serializers.CharField(read_only=True)
+    user = UserSerializer(read_only=True)
+
+
 class LoginSerializer(serializers.Serializer):
     """
     Input for POST /api/auth/login/.
