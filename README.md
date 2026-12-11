@@ -100,12 +100,13 @@ A typical flow:
 
 The word `Token` is required by DRF. Entering only the key produces a 401.
 
-## Profiles and Django signals
+## Profiles, tokens and Django signals
 
 Every user has exactly one `Profile`, linked by a `OneToOneField`. The model
-stores one optional field, `bio`.
+stores one optional field, `bio`. Every user also has exactly one DRF
+authentication token, stored by `rest_framework.authtoken`.
 
-The profile is created automatically after a new `User` is inserted. The
+Both rows are created automatically after a new `User` is inserted. The
 receiver lives in `accounts/signals.py` and is connected by
 `AccountsConfig.ready()`:
 
@@ -117,15 +118,19 @@ receiver lives in `accounts/signals.py` and is connected by
 - **`instance`** is the object that was saved. Here it is the new `User`, so the
   receiver creates the matching `Profile`.
 - `raw=True` while fixtures are loaded, so the receiver skips those saves.
+- The same receiver creates the user's DRF token with
+  `Token.objects.get_or_create()`. It is not returned by registration; the
+  login endpoint returns it.
 
 A `dispatch_uid` prevents the receiver from being connected twice, and
-`get_or_create()` keeps the operation idempotent. Migration
+`get_or_create()` keeps both operations idempotent. Migration
 `0003_backfill_profiles` gives every user that existed before the profile table
-a profile as well.
+a profile as well. Login creates a token on demand for users that predate this
+signal, so no token backfill migration is needed.
 
-The signal only creates the companion row. Registration still creates the user
-through `RegisterSerializer`; no validation, permission rule or registration
-logic moved into the signal.
+The signal only creates the companion rows (profile and token). Registration
+still creates the user through `RegisterSerializer`; no validation, permission
+rule or registration logic moved into the signal.
 
 ## Endpoint and permission matrix
 
