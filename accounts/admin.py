@@ -16,7 +16,7 @@ from django.contrib import admin
 # already provides the "change password" form.
 from django.contrib.auth.admin import UserAdmin
 
-from .models import User
+from .models import Profile, User
 
 
 @admin.register(User)
@@ -71,3 +71,17 @@ class CustomUserAdmin(UserAdmin):
             },
         ),
     )
+
+
+@admin.register(Profile)
+class ProfileAdmin(admin.ModelAdmin):
+    """
+    Admin page for the automatically created profiles.
+
+    The Profile itself has no custom save logic: the signal creates it. This
+    page exists so the bio can be inspected and edited.
+    """
+
+    list_display = ("user", "bio")
+    search_fields = ("user__username", "user__email")
+    list_select_related = ("user",)

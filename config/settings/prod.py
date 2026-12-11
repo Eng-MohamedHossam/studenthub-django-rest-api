@@ -12,6 +12,7 @@ default that nobody notices.
 """
 
 import os
+from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -69,21 +70,21 @@ if not ALLOWED_HOSTS:
 # ---------------------------------------------------------------------------
 # Database
 # ---------------------------------------------------------------------------
-# Default: SQLite. PythonAnywhere's disk is persistent, so the file survives
-# code reloads and web-app restarts. Use an ABSOLUTE path (DJANGO_DB_PATH),
-# because a relative path would resolve against the server's working
-# directory and could create a second, empty database.
-SQLITE_PATH = os.environ.get("DJANGO_DB_PATH", str(BASE_DIR / "db.sqlite3"))
-
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": SQLITE_PATH,
-    }
-}
+# SQLite is the default. PythonAnywhere's disk is persistent, so the file
+# survives code reloads and web-app restarts.
+#
+# DJANGO_DB_PATH is REQUIRED. There is deliberately no fallback to
+# <project>/db.sqlite3: a database inside the Git repository is easy to lose
+# during a fresh clone, a redeploy or "git clean". The path must also be
+# absolute; a relative path would resolve against the server's working
+# directory and could silently create a second, empty database.
+#
+# Example:
+#   DJANGO_DB_PATH=/home/USERNAME/studenthub-data/db.sqlite3
+DATABASES = {}
 
 # PostgreSQL is optional. PythonAnywhere offers it as a paid add-on, so a
-# free account keeps using SQLite above. Setting DB_ENGINE=postgresql (plus
+# free account keeps using SQLite below. Setting DB_ENGINE=postgresql (plus
 # the other DB_* variables) switches the project over without touching code.
 if os.environ.get("DB_ENGINE") == "postgresql":
     database_settings = {
@@ -109,6 +110,43 @@ if os.environ.get("DB_ENGINE") == "postgresql":
             )
 
     DATABASES["default"] = database_settings
+else:
+    sqlite_path = os.environ.get("DJANGO_DB_PATH")
+
+    if not sqlite_path:
+        raise ImproperlyConfigured(
+            "DJANGO_DB_PATH is missing. Set it to an absolute path outside "
+            "the repository, for example "
+            "/home/USERNAME/studenthub-data/db.sqlite3."
+        )
+
+    if not os.path.isabs(sqlite_path):
+        raise ImproperlyConfigured(
+            "DJANGO_DB_PATH must be an absolute path. "
+            f"Got: {sqlite_path!r}"
+        )
+
+    # An absolute path can still point inside the repository (for example
+    # <project>/db.sqlite3). Reject that too: a database stored next to the
+    # code is deleted by a fresh clone, by "git clean", or by a redeploy that
+    # replaces the project folder. resolve() normalises ".." segments and
+    # symlinks first, so ".." tricks cannot escape the check.
+    resolved_sqlite_path = Path(sqlite_path).resolve()
+    resolved_base_dir = Path(BASE_DIR).resolve()
+
+    if (
+        resolved_sqlite_path == resolved_base_dir
+        or resolved_sqlite_path.is_relative_to(resolved_base_dir)
+    ):
+        raise ImproperlyConfigured(
+            "DJANGO_DB_PATH must point outside the project repository. "
+            f"Got: {resolved_sqlite_path}"
+        )
+
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": sqlite_path,
+    }
 
 
 # ---------------------------------------------------------------------------

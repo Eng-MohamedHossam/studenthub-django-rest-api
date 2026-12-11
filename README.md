@@ -100,6 +100,33 @@ A typical flow:
 
 The word `Token` is required by DRF. Entering only the key produces a 401.
 
+## Profiles and Django signals
+
+Every user has exactly one `Profile`, linked by a `OneToOneField`. The model
+stores one optional field, `bio`.
+
+The profile is created automatically after a new `User` is inserted. The
+receiver lives in `accounts/signals.py` and is connected by
+`AccountsConfig.ready()`:
+
+- **`post_save`** is the signal Django sends after a model's `save()` has
+  written to the database.
+- **`created`** is `True` only for the INSERT that creates a new row, and
+  `False` for later updates. That is why saving a user again does not create a
+  second profile.
+- **`instance`** is the object that was saved. Here it is the new `User`, so the
+  receiver creates the matching `Profile`.
+- `raw=True` while fixtures are loaded, so the receiver skips those saves.
+
+A `dispatch_uid` prevents the receiver from being connected twice, and
+`get_or_create()` keeps the operation idempotent. Migration
+`0003_backfill_profiles` gives every user that existed before the profile table
+a profile as well.
+
+The signal only creates the companion row. Registration still creates the user
+through `RegisterSerializer`; no validation, permission rule or registration
+logic moved into the signal.
+
 ## Endpoint and permission matrix
 
 All paths below are relative to `http://127.0.0.1:8000`.
@@ -209,7 +236,7 @@ so a foreign row is normally 404.
 ## Project layout
 
 ```text
-accounts/       custom User, roles, registration, login, role permissions
+accounts/       custom User, Profile, signals, roles, registration, login
 courses/        Course and Enrollment models, serializers, viewsets
 assignments/    Assignment and Submission models, grading action
 config/         split settings, root URLs, shared schema helpers
@@ -244,6 +271,98 @@ The `postman/` folder contains a separate end-to-end demonstration:
 - `README.md` — import steps, run order and expected statuses
 
 See [`postman/README.md`](postman/README.md) for the full walkthrough.
+
+## Production configuration (PythonAnywhere)
+
+`config/wsgi.py` loads `config.settings.prod` on the server. `manage.py` still
+defaults to `config.settings.dev` for local work, so every production
+management command must select the production settings explicitly.
+
+### Required environment variables
+
+| Variable | Purpose |
+|---|---|
+| `DJANGO_SECRET_KEY` | Signs sessions, CSRF tokens and password-reset links. Use a long random value. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated hostnames, for example `USERNAME.pythonanywhere.com`. |
+| `DJANGO_DB_PATH` | Absolute path to the SQLite file, outside the Git repository. Required when using SQLite (the default); not used with PostgreSQL. |
+| `DJANGO_SETTINGS_MODULE` | `config.settings.prod` for console commands. |
+
+Set the first three in **Web → Environment variables**. The fourth can also be
+set there; if a Bash console does not inherit it, export it manually.
+
+`DJANGO_DB_PATH` is required **when using SQLite** (the default) and must be an
+absolute path outside the repository. It is not used when
+`DB_ENGINE=postgresql`. `prod.py` refuses to start if the path is missing,
+relative, or inside the repository, so the database cannot silently fall back to
+a file shipped with the code.
+
+```text
+DJANGO_DB_PATH=/home/USERNAME/studenthub-data/db.sqlite3
+```
+
+### Deployment order
+
+Use this exact order when updating PythonAnywhere:
+
+1. **Pull the new code** into `/home/USERNAME/studenthub`.
+2. **Configure the production environment variables** in the Web tab (or
+   export them in the Bash console).
+3. **Run the production migrations.**
+4. **Run `collectstatic`.**
+5. **Reload the PythonAnywhere web app.**
+
+Do not reload before step 3: the profile signal expects the
+`accounts_profile` table to exist.
+
+```bash
+cd ~/studenthub
+source .venv/bin/activate
+git pull
+pip install -r requirements.txt
+
+export DJANGO_SETTINGS_MODULE=config.settings.prod
+export DJANGO_SECRET_KEY="same value as the Web tab"
+export DJANGO_ALLOWED_HOSTS="USERNAME.pythonanywhere.com"
+export DJANGO_DB_PATH="/home/USERNAME/studenthub-data/db.sqlite3"
+
+python manage.py migrate
+python manage.py collectstatic --noinput
+```
+
+Then click **Reload** in the Web tab.
+
+### First deployment only
+
+On a brand-new database the migrations create the tables but no accounts exist
+yet, so create the first admin account once. Run this **after** `migrate`, with
+the production settings and environment variables still exported:
+
+```bash
+python manage.py createsuperuser
+```
+
+Because `DJANGO_SETTINGS_MODULE=config.settings.prod` and `DJANGO_DB_PATH` are
+set, the command writes to the production database rather than the local
+development one. Do not repeat it on later deployments; existing accounts are
+preserved.
+
+### PythonAnywhere checks
+
+- **WSGI file**: it must import `config.wsgi.application` and put the project
+  folder on `sys.path`.
+- **Static files**: map URL `/static/` to
+  `/home/USERNAME/studenthub/staticfiles`.
+- **Force HTTPS**: enable it in the Web tab. Do not set
+  `SECURE_SSL_REDIRECT=True` in Django as well.
+- **Backups**: copy the SQLite file before every migration.
+
+```bash
+cp /home/USERNAME/studenthub-data/db.sqlite3 \
+   /home/USERNAME/studenthub-data/db.backup.$(date +%Y%m%d-%H%M%S).sqlite3
+```
+
+Do not run `makemigrations` in production. Migrations are part of the code;
+production only runs `migrate`.
 
 ## Live demonstration checklist
 

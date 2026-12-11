@@ -124,3 +124,53 @@ class User(AbstractUser):
     def is_instructor(self):
         """Read-only helper: True when this account has the INSTRUCTOR role."""
         return self.role == self.Role.INSTRUCTOR
+
+
+class Profile(models.Model):
+    """
+    Extra information that belongs to exactly one User.
+
+    WHY A SEPARATE MODEL?
+    ---------------------
+    The User model answers "who can log in?". A profile answers "what else do
+    we want to store about this person?". Keeping the two tables separate means
+    the authentication table stays small and the profile can grow later without
+    touching login code.
+
+    WHY A OneToOneField?
+    --------------------
+    OneToOneField is a ForeignKey with a unique constraint. It therefore
+    guarantees at the DATABASE level that one user cannot have two profiles.
+    related_name="profile" lets other code write user.profile instead of a
+    longer query.
+
+    WHY on_delete=CASCADE?
+    ----------------------
+    A profile has no meaning without its user. Deleting the user deletes the
+    profile automatically, so no orphan rows are left behind.
+
+    The model deliberately has only one data field, "bio". The signal in
+    accounts/signals.py creates an empty profile automatically, so "bio" must
+    be allowed to be blank.
+    """
+
+    user = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name="profile",
+        help_text="The account this profile belongs to.",
+    )
+
+    bio = models.TextField(
+        blank=True,
+        help_text="Optional short self-description.",
+    )
+
+    class Meta:
+        # These two lines only change the labels shown in the admin.
+        verbose_name = "profile"
+        verbose_name_plural = "profiles"
+
+    def __str__(self):
+        """Show the owner's username in the admin and in the shell."""
+        return f"{self.user.username}'s profile"
