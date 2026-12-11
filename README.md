@@ -6,9 +6,24 @@ project: every app has one responsibility, the permission rules are explicit,
 and the API documentation is generated from the same code that serves the
 requests.
 
+## Live Deployment
+
+The API is deployed and available online at
+<https://mohamed0hossam.pythonanywhere.com/>.
+
+| Resource | URL |
+|---|---|
+| Swagger UI | <https://mohamed0hossam.pythonanywhere.com/api/docs/> |
+| OpenAPI schema | <https://mohamed0hossam.pythonanywhere.com/api/schema/> |
+| Django admin | <https://mohamed0hossam.pythonanywhere.com/admin/> |
+
+The live site runs the production settings described below, on Python 3.11 with
+SQLite. Administrator credentials are not included in this repository.
+
 ## Documentation
 
-Start the development server, then open:
+The documentation is also available on the live deployment. For local
+development, start the server and open:
 
 | Page | URL | Purpose |
 |---|---|---|
@@ -277,97 +292,258 @@ The `postman/` folder contains a separate end-to-end demonstration:
 
 See [`postman/README.md`](postman/README.md) for the full walkthrough.
 
-## Production configuration (PythonAnywhere)
+## Production deployment (PythonAnywhere)
 
-`config/wsgi.py` loads `config.settings.prod` on the server. `manage.py` still
-defaults to `config.settings.dev` for local work, so every production
-management command must select the production settings explicitly.
+The live API runs on PythonAnywhere with **Python 3.11** and **SQLite**.
+PostgreSQL support exists in the settings but is not used by this deployment.
 
-### Required environment variables
+Local development uses `config.settings.dev`, a local `.venv` and
+`db.sqlite3`. Production uses the settings, paths and environment described in
+this section.
+
+### Server configuration
+
+| Item | Value |
+|---|---|
+| Project directory | `/home/Mohamed0Hossam/studenthub-django-rest-api` |
+| Virtual environment | `/home/Mohamed0Hossam/.virtualenvs/studenthub-venv` |
+| SQLite database | `/home/Mohamed0Hossam/studenthub-data/db.sqlite3` |
+| WSGI file | `/var/www/mohamed0hossam_pythonanywhere_com_wsgi.py` |
+| Python version | 3.11 |
+| Production settings | `config.settings.prod` |
+| Allowed host | `mohamed0hossam.pythonanywhere.com` |
+
+`manage.py` still defaults to `config.settings.dev`, so every production
+management command must load the environment variables first.
+
+### Environment variables
+
+The server reads its configuration from `.env` in the project root:
+
+```text
+/home/Mohamed0Hossam/studenthub-django-rest-api/.env
+```
+
+`.env` is excluded by `.gitignore` and is never committed. The WSGI file loads
+it with `python-dotenv` before Django starts. Management commands load the same
+file with `source` (see the deployment procedure).
 
 | Variable | Purpose |
 |---|---|
+| `DJANGO_SETTINGS_MODULE` | Selects `config.settings.prod`. |
 | `DJANGO_SECRET_KEY` | Signs sessions, CSRF tokens and password-reset links. Use a long random value. |
-| `DJANGO_ALLOWED_HOSTS` | Comma-separated hostnames, for example `USERNAME.pythonanywhere.com`. |
-| `DJANGO_DB_PATH` | Absolute path to the SQLite file, outside the Git repository. Required when using SQLite (the default); not used with PostgreSQL. |
-| `DJANGO_SETTINGS_MODULE` | `config.settings.prod` for console commands. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated hostnames. This deployment uses `mohamed0hossam.pythonanywhere.com`. |
+| `DJANGO_DB_PATH` | Absolute path to the SQLite file, outside the repository. |
 
-Set the first three in **Web → Environment variables**. The fourth can also be
-set there; if a Bash console does not inherit it, export it manually.
-
-`DJANGO_DB_PATH` is required **when using SQLite** (the default) and must be an
-absolute path outside the repository. It is not used when
-`DB_ENGINE=postgresql`. `prod.py` refuses to start if the path is missing,
-relative, or inside the repository, so the database cannot silently fall back to
-a file shipped with the code.
+Template with placeholders (the real secret exists only on the server):
 
 ```text
-DJANGO_DB_PATH=/home/USERNAME/studenthub-data/db.sqlite3
+DJANGO_SETTINGS_MODULE=config.settings.prod
+DJANGO_SECRET_KEY="replace-with-a-long-random-string"
+DJANGO_ALLOWED_HOSTS="mohamed0hossam.pythonanywhere.com"
+DJANGO_DB_PATH="/home/Mohamed0Hossam/studenthub-data/db.sqlite3"
 ```
 
-### Deployment order
+Quote values that contain shell-special characters so that `source .env` reads
+them correctly; `python-dotenv` removes the quotes.
 
-Use this exact order when updating PythonAnywhere:
+`config/settings/prod.py` stops with `ImproperlyConfigured` when
+`DJANGO_SECRET_KEY` or `DJANGO_ALLOWED_HOSTS` is missing. It also rejects a
+`DJANGO_DB_PATH` that is missing, relative, or inside the repository, so the
+database cannot silently fall back to a file shipped with the code.
 
-1. **Pull the new code** into `/home/USERNAME/studenthub`.
-2. **Configure the production environment variables** in the Web tab (or
-   export them in the Bash console).
-3. **Run the production migrations.**
-4. **Run `collectstatic`.**
-5. **Reload the PythonAnywhere web app.**
+Never commit `.env`, and never paste real values into this README.
 
-Do not reload before step 3: the profile signal expects the
-`accounts_profile` table to exist.
+### WSGI configuration
+
+The PythonAnywhere WSGI file lives outside the repository at:
+
+```text
+/var/www/mohamed0hossam_pythonanywhere_com_wsgi.py
+```
+
+It follows four steps:
+
+1. Add the project directory to `sys.path`.
+2. Load `.env` with `python-dotenv`.
+3. Set `DJANGO_SETTINGS_MODULE` to `config.settings.prod`.
+4. Build the application with `get_wsgi_application()`.
+
+The essential structure is:
+
+```python
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+from django.core.wsgi import get_wsgi_application
+
+PROJECT_DIR = "/home/Mohamed0Hossam/studenthub-django-rest-api"
+
+if PROJECT_DIR not in sys.path:
+    sys.path.insert(0, PROJECT_DIR)
+
+load_dotenv(Path(PROJECT_DIR) / ".env")
+os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings.prod"
+
+application = get_wsgi_application()
+```
+
+`python-dotenv` is installed in the server virtual environment. The project's
+`config/wsgi.py` also defaults to `config.settings.prod`, so importing
+`config.wsgi.application` is equivalent once the environment is loaded.
+
+### Static files
+
+`collectstatic` copies the admin CSS and JavaScript into the project's
+`staticfiles/` directory. PythonAnywhere serves it with this mapping:
+
+| URL | Directory |
+|---|---|
+| `/static/` | `/home/Mohamed0Hossam/studenthub-django-rest-api/staticfiles` |
+
+Run `python manage.py collectstatic --noinput` after changing static files or
+upgrading Django.
+
+### HTTPS
+
+PythonAnywhere's **Force HTTPS** setting is enabled for this site. Django trusts
+the proxy's `X-Forwarded-Proto` header and marks the session and CSRF cookies
+as secure.
+
+Do not also set `SECURE_SSL_REDIRECT = True` in Django. Enabling the redirect in
+both places can cause a redirect loop behind PythonAnywhere's proxy.
+
+### Deploying updates
+
+Run these commands in a PythonAnywhere Bash console. The paths are the actual
+server paths.
 
 ```bash
-cd ~/studenthub
-source .venv/bin/activate
-git pull
+cd /home/Mohamed0Hossam/studenthub-django-rest-api
+source /home/Mohamed0Hossam/.virtualenvs/studenthub-venv/bin/activate
+
+# Back up the production database before migrating.
+cp /home/Mohamed0Hossam/studenthub-data/db.sqlite3 \
+   /home/Mohamed0Hossam/studenthub-data/db.backup.$(date +%Y%m%d-%H%M%S).sqlite3
+
+# Pull the latest code.
+git pull origin main
+
+# Install dependencies only when requirements change.
 pip install -r requirements.txt
 
-export DJANGO_SETTINGS_MODULE=config.settings.prod
-export DJANGO_SECRET_KEY="same value as the Web tab"
-export DJANGO_ALLOWED_HOSTS="USERNAME.pythonanywhere.com"
-export DJANGO_DB_PATH="/home/USERNAME/studenthub-data/db.sqlite3"
+# Load the environment variables for management commands.
+set -a
+source .env
+set +a
+
+# Apply migrations and rebuild static files.
+python manage.py migrate
+python manage.py collectstatic --noinput
+```
+
+Then open the PythonAnywhere **Web** tab and click **Reload**.
+
+Important:
+
+- **Do not run `makemigrations` in production.** Create and commit migrations
+  locally; production only applies them with `migrate`.
+- **Do not create a new virtual environment** during a normal update. Keep
+  using `/home/Mohamed0Hossam/.virtualenvs/studenthub-venv`.
+- **Do not delete or overwrite** the production SQLite file. It contains the
+  live accounts and course data.
+- **Back up before every migration**, as shown above, so the database can be
+  restored if a migration fails.
+- **Reload only after `migrate` finishes.** The profile signal expects the
+  `accounts_profile` table to exist.
+
+### First deployment only
+
+These steps are needed once, when creating a brand-new installation. They are
+not repeated for normal updates.
+
+#### 1. Create the external database directory
+
+```bash
+mkdir -p /home/Mohamed0Hossam/studenthub-data
+```
+
+#### 2. Clone the repository and create the virtual environment
+
+```bash
+cd /home/Mohamed0Hossam
+git clone https://github.com/Eng-MohamedHossam/studenthub-django-rest-api.git
+cd studenthub-django-rest-api
+mkvirtualenv --python=/usr/bin/python3.11 studenthub-venv
+```
+
+`mkvirtualenv` creates the environment at
+`/home/Mohamed0Hossam/.virtualenvs/studenthub-venv`, matching the Web tab
+configuration. If `mkvirtualenv` is unavailable, use
+`python3.11 -m venv /home/Mohamed0Hossam/.virtualenvs/studenthub-venv` and
+activate it with `source .../bin/activate`.
+
+#### 3. Configure `.env`
+
+```bash
+cp .env.example .env
+```
+
+Fill in the values listed in **Environment variables** above. The key settings
+for this deployment are:
+
+```text
+DJANGO_SETTINGS_MODULE=config.settings.prod
+DJANGO_SECRET_KEY="replace-with-a-long-random-string"
+DJANGO_ALLOWED_HOSTS="mohamed0hossam.pythonanywhere.com"
+DJANGO_DB_PATH="/home/Mohamed0Hossam/studenthub-data/db.sqlite3"
+```
+
+#### 4. Install dependencies
+
+```bash
+pip install -r requirements.txt
+pip install python-dotenv
+```
+
+`python-dotenv` is required by the WSGI file that loads `.env`.
+
+#### 5. Run migrations and collect static files
+
+```bash
+set -a
+source .env
+set +a
 
 python manage.py migrate
 python manage.py collectstatic --noinput
 ```
 
-Then click **Reload** in the Web tab.
-
-### First deployment only
-
-On a brand-new database the migrations create the tables but no accounts exist
-yet, so create the first admin account once. Run this **after** `migrate`, with
-the production settings and environment variables still exported:
+#### 6. Create the production superuser
 
 ```bash
 python manage.py createsuperuser
 ```
 
-Because `DJANGO_SETTINGS_MODULE=config.settings.prod` and `DJANGO_DB_PATH` are
-set, the command writes to the production database rather than the local
-development one. Do not repeat it on later deployments; existing accounts are
-preserved.
+This is required only once for a new production database. Later deployments
+keep the existing administrator account.
 
-### PythonAnywhere checks
+#### 7. Configure the PythonAnywhere Web tab
 
-- **WSGI file**: it must import `config.wsgi.application` and put the project
-  folder on `sys.path`.
-- **Static files**: map URL `/static/` to
-  `/home/USERNAME/studenthub/staticfiles`.
-- **Force HTTPS**: enable it in the Web tab. Do not set
-  `SECURE_SSL_REDIRECT=True` in Django as well.
-- **Backups**: copy the SQLite file before every migration.
+| Setting | Value |
+|---|---|
+| Source code | `/home/Mohamed0Hossam/studenthub-django-rest-api` |
+| Working directory | `/home/Mohamed0Hossam/studenthub-django-rest-api` |
+| Virtual environment | `/home/Mohamed0Hossam/.virtualenvs/studenthub-venv` |
+| WSGI file | `/var/www/mohamed0hossam_pythonanywhere_com_wsgi.py` |
+| Static URL | `/static/` |
+| Static directory | `/home/Mohamed0Hossam/studenthub-django-rest-api/staticfiles` |
+| Python version | 3.11 |
 
-```bash
-cp /home/USERNAME/studenthub-data/db.sqlite3 \
-   /home/USERNAME/studenthub-data/db.backup.$(date +%Y%m%d-%H%M%S).sqlite3
-```
-
-Do not run `makemigrations` in production. Migrations are part of the code;
-production only runs `migrate`.
+Enable **Force HTTPS**, then click **Reload** and open the live URLs listed at
+the top of this README.
 
 ## Live demonstration checklist
 
