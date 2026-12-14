@@ -1,20 +1,7 @@
-"""
-Views for the accounts app.
+"""Registration and login endpoints.
 
-WHY FUNCTION-BASED VIEWS HERE?
-------------------------------
-Registration and login are each ONE linear flow:
-
-    read the body -> validate it -> do one thing -> return one response
-
-There is no "list", "retrieve", "update" or "delete" to share, so a ViewSet
-would add machinery without removing repetition. A function showing the whole
-request/response flow in ten lines is easier to read, easier to explain in a
-viva, and impossible to misconfigure.
-
-The CRUD resources (courses, enrollments, assignments, submissions) use
-ModelViewSets instead, because there the five standard actions ARE repeated
-five times, and DRF already implements them.
+Both are function-based views because each is a single linear flow; the CRUD
+resources use ModelViewSets instead.
 """
 
 from django.contrib.auth import authenticate
@@ -35,12 +22,9 @@ from .serializers import (
 )
 
 
-# @api_view does three things:
-#   1. it only accepts the listed HTTP methods (anything else -> 405),
-#   2. it parses the body according to Content-Type (JSON works out of the box),
-#   3. it returns a DRF Response that is rendered as JSON.
-# @permission_classes([AllowAny]) overrides the project default
-# (IsAuthenticated), because a visitor cannot have a token before logging in.
+# @api_view restricts the HTTP method, parses the body and returns a DRF
+# Response. AllowAny overrides the project default because a visitor cannot
+# have a token before logging in.
 @extend_schema(
     tags=["auth"],
     operation_id="auth_register",
@@ -93,34 +77,12 @@ from .serializers import (
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def register_view(request):
-    """
-    POST /api/auth/register/
-
-    REQUEST BODY
-        {"username": "...", "email": "...", "password": "...",
-         "role": "STUDENT" | "INSTRUCTOR"}
-
-    RESPONSE
-        201 Created + the new user without any password field
-        400 Bad Request + {"field": ["message"]} when validation fails
-
-    FLOW
-        serializer.is_valid() runs every validator from Phase 3: unique
-        username/e-mail, the role choices, and Django's password rules. With
-        raise_exception=True, an invalid body is turned into a 400 response
-        immediately, so the rest of the function only ever sees clean data.
-    """
+    """Create an account and return its public profile."""
     serializer = RegisterSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-
-    # save() calls RegisterSerializer.create(), which calls create_user() and
-    # therefore stores a hashed password.
     user = serializer.save()
 
-    # The response uses UserSerializer, not RegisterSerializer, so only the
-    # public profile is sent back. (RegisterSerializer would omit the password
-    # too, but UserSerializer makes the "no password in responses" rule
-    # explicit.)
+    # UserSerializer guarantees no password field reaches the response.
     return Response(UserSerializer(user).data, status=status.HTTP_201_CREATED)
 
 
@@ -175,30 +137,12 @@ def register_view(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def login_view(request):
-    """
-    POST /api/auth/login/
-
-    REQUEST BODY
-        {"username": "...", "password": "..."}
-
-    RESPONSE
-        200 OK + {"token": "...", "user": {...}}
-        400 Bad Request when credentials are missing or wrong
-
-    WHY 400 AND NOT 401 FOR WRONG CREDENTIALS?
-        401 means "this endpoint requires authentication and you did not
-        provide it". A login endpoint is SUPPOSED to be callable without
-        authentication; the body simply contained wrong values, which is a
-        validation error. DRF's own obtain_auth_token view also answers 400.
-        Every PROTECTED endpoint will answer 401 when the token is absent.
-    """
+    """Authenticate credentials and return the user's DRF token."""
     serializer = LoginSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
 
-    # authenticate() checks the password against the stored HASH (it never
-    # compares plain text) and also refuses inactive accounts. It returns
-    # None when anything is wrong, which is why we check for None below
-    # instead of guessing which part failed.
+    # authenticate() compares the password with the stored hash and rejects
+    # inactive accounts.
     user = authenticate(
         request=request,
         username=serializer.validated_data["username"],
@@ -206,17 +150,14 @@ def login_view(request):
     )
 
     if user is None:
-        # The same message for "unknown user" and "wrong password" is
-        # deliberate: a different message would let an attacker discover
-        # which usernames exist.
+        # One message for both unknown users and wrong passwords avoids
+        # revealing which usernames exist.
         return Response(
             {"detail": "Invalid username or password."},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    # get_or_create keeps the token stable: logging in twice returns the same
-    # token instead of filling the table with new ones. The second value
-    # ("created") is not needed here, so it is discarded with "_".
+    # get_or_create keeps the token stable across logins.
     token, _ = Token.objects.get_or_create(user=user)
 
     return Response(

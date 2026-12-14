@@ -1,19 +1,7 @@
-"""
-Reusable OpenAPI response helpers for the API documentation.
+"""Shared drf-spectacular response helpers.
 
-This module only builds drf-spectacular description objects. It does not
-process requests and does not change any endpoint's behaviour.
-
-WHY A SHARED MODULE?
---------------------
-Every protected endpoint has the same three error responses:
-
-    401  no token / invalid token
-    403  authenticated, but the role or ownership rule fails
-    404  the row does not exist or is hidden by get_queryset()
-
-Writing the same OpenApiResponse objects in every view would bury the real
-view logic. The helpers below keep the annotations short and consistent.
+The helpers only build OpenApiResponse objects; they do not affect request
+handling. They keep the 401/403/404 annotations consistent across views.
 """
 
 from typing import Any, Dict, Optional
@@ -26,18 +14,7 @@ def error(
     description: str,
     example: Optional[Dict[str, Any]] = None,
 ) -> OpenApiResponse:
-    """
-    Describe an error response.
-
-    DRF uses two shapes for errors:
-
-        {"detail": "..."}          object-level / permission errors
-        {"field": ["..."]}         serializer field errors
-
-    Both are represented as a generic JSON object. The description explains
-    which shape the endpoint produces, and the optional example makes it
-    concrete in Swagger UI.
-    """
+    """Describe an error response with an optional example."""
     if example is None:
         return OpenApiResponse(
             response=OpenApiTypes.OBJECT,
@@ -70,18 +47,12 @@ def forbidden(message: str) -> OpenApiResponse:
 
 
 def forbidden_owner() -> OpenApiResponse:
-    """
-    A 403 from a has_object_permission() check.
-
-    The project's object-permission classes do not define a custom message, so
-    DRF uses its generic sentence. Role-permission classes do define messages
-    (see IsStudent / IsInstructor), which is why forbidden() takes one.
-    """
+    """A 403 from has_object_permission(), which uses DRF's generic message."""
     return forbidden("You do not have permission to perform this action.")
 
 
 def not_found() -> OpenApiResponse:
-    """A 404, including rows hidden on purpose by a filtered queryset."""
+    """A 404, including rows hidden by a filtered queryset."""
     return error(
         "The object does not exist, or the per-user queryset hides it so the "
         "API does not reveal that it exists."

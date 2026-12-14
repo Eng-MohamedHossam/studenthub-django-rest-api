@@ -1,20 +1,4 @@
-"""
-Automated tests for the accounts app.
-
-RESPONSIBILITY
---------------
-Prove the account signals and auth endpoints behave correctly:
-
-  * creating a user creates exactly one profile and one token;
-  * saving that user again does not create duplicates;
-  * a user that existed before the signal can still have a profile;
-  * registration creates the rows without returning the token;
-  * login returns the existing token and never issues a second one.
-
-Run them with:
-
-    python manage.py test
-"""
+"""Tests for account signals and auth endpoints."""
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -28,10 +12,7 @@ User = get_user_model()
 
 
 class ProfileSignalTests(TestCase):
-    """Tests for the post_save receiver in accounts/signals.py."""
-
     def test_new_user_creates_exactly_one_profile(self):
-        """A new User must receive one Profile automatically."""
         user = User.objects.create_user(
             username="sara",
             email="sara@example.com",
@@ -42,7 +23,6 @@ class ProfileSignalTests(TestCase):
         self.assertIsInstance(user.profile, Profile)
 
     def test_saving_existing_user_does_not_create_duplicate(self):
-        """Updating a User must not create a second Profile."""
         user = User.objects.create_user(
             username="omar",
             email="omar@example.com",
@@ -55,15 +35,13 @@ class ProfileSignalTests(TestCase):
         self.assertEqual(Profile.objects.filter(user=user).count(), 1)
 
     def test_existing_user_can_have_a_profile(self):
-        """A user created before the signal can still be linked to a Profile."""
         user = User.objects.create_user(
             username="olduser",
             email="olduser@example.com",
             password="test-pass-123",
         )
 
-        # Simulate a user that existed before the automatic signal: remove the
-        # profile the signal just created.
+        # Remove the signal-created profile to simulate a pre-existing user.
         Profile.objects.filter(user=user).delete()
         self.assertFalse(Profile.objects.filter(user=user).exists())
 
@@ -73,10 +51,7 @@ class ProfileSignalTests(TestCase):
 
 
 class TokenSignalTests(TestCase):
-    """Tests for the token part of the receiver in accounts/signals.py."""
-
     def test_new_user_creates_exactly_one_token(self):
-        """A new User must receive one DRF token automatically."""
         user = User.objects.create_user(
             username="sara",
             email="sara@example.com",
@@ -87,7 +62,6 @@ class TokenSignalTests(TestCase):
         self.assertEqual(Token.objects.get(user=user).user, user)
 
     def test_saving_existing_user_does_not_create_duplicate_token(self):
-        """Updating a User must not issue a second token."""
         user = User.objects.create_user(
             username="omar",
             email="omar@example.com",
@@ -102,7 +76,6 @@ class TokenSignalTests(TestCase):
         self.assertEqual(Token.objects.get(user=user).key, original_key)
 
     def test_new_user_still_gets_exactly_one_profile(self):
-        """Adding the token must not interfere with Profile creation."""
         user = User.objects.create_user(
             username="layla",
             email="layla@example.com",
@@ -114,14 +87,11 @@ class TokenSignalTests(TestCase):
 
 
 class AuthEndpointTokenTests(TestCase):
-    """Registration and login keep working with the automatic token."""
-
     def setUp(self):
-        # APIClient sends JSON the same way a real DRF client does.
+        # Sends and receives JSON like a real DRF client.
         self.client = APIClient()
 
     def test_register_creates_token_but_does_not_return_it(self):
-        """Registration creates the rows without exposing the token."""
         response = self.client.post(
             reverse("register"),
             {
@@ -141,12 +111,11 @@ class AuthEndpointTokenTests(TestCase):
         self.assertEqual(Profile.objects.filter(user=user).count(), 1)
         self.assertEqual(Token.objects.filter(user=user).count(), 1)
 
-        # The token stays private: only the login response may return it.
+        # Only the login response may expose the token.
         self.assertNotIn("token", response.data)
         self.assertNotIn("password", response.data)
 
     def test_login_returns_existing_token_without_creating_duplicate(self):
-        """Login reuses the token the signal already created."""
         user = User.objects.create_user(
             username="omar",
             email="omar@example.com",
@@ -167,7 +136,6 @@ class AuthEndpointTokenTests(TestCase):
         self.assertEqual(Token.objects.count(), 1)
 
     def test_logging_in_twice_returns_the_same_token(self):
-        """A second login must not fill the token table with new rows."""
         User.objects.create_user(
             username="sara",
             email="sara@example.com",

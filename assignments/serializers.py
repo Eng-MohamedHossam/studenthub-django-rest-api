@@ -1,22 +1,4 @@
-"""
-Serializers for the assignments app.
-
-RESPONSIBILITY
---------------
-Turn Assignment and Submission objects into JSON, and validate incoming data.
-
-This file holds the rules that are about the SHAPE of a request:
-
-    * grade and feedback are read-only, so no request can set them;
-    * a submission cannot be sent after the deadline;
-    * a student cannot submit twice for the same assignment;
-    * a student's identity comes from the token, never from the body;
-    * an assignment must belong to the instructor who creates it.
-
-WHO IS ALLOWED TO CALL AN ENDPOINT is a different question and is answered by
-the permission classes in Phase 4. Both layers are needed: permissions decide
-"may this user act here?", serializers decide "is this data valid?".
-"""
+"""Serializers for the assignments app, including submission and grading rules."""
 
 from django.utils import timezone
 from rest_framework import serializers
@@ -27,12 +9,10 @@ from .models import Assignment, Submission
 
 
 class AssignmentSerializer(serializers.ModelSerializer):
-    """
-    Input/output serializer for assignments.
+    """Input/output serializer for assignments.
 
-    The instructor chooses an existing course by its primary key. The
-    instructor cannot be chosen at all: it is a property of the course, so
-    assigning a course you own is the only way to publish an assignment.
+    The chosen course must belong to the calling instructor; the instructor
+    is derived from the course, not supplied separately.
     """
 
     course = serializers.PrimaryKeyRelatedField(queryset=Course.objects.all())
@@ -53,26 +33,17 @@ class AssignmentSerializer(serializers.ModelSerializer):
         read_only_fields = ["created_at"]
 
     def validate(self, attrs):
-        """
-        Two rules:
-
-          1. Only an instructor may create an assignment.
-          2. The chosen course must belong to that instructor.
-
-        Rule 2 is what stops instructor A from publishing homework inside
-        instructor B's course. The check lives here as well as in the Phase 4
-        object permission, so a missing permission cannot silently open a hole.
-        """
+        """Require an instructor owner on create and forbid moving an assignment."""
         request = self.context["request"]
         user = request.user
 
         if self.instance is None:
-            # ---- CREATE ----
             if not user.is_instructor:
                 raise serializers.ValidationError(
                     {"detail": "Only instructors can create assignments."}
                 )
 
+            # Prevents publishing homework inside another instructor's course.
             course = attrs["course"]
             if course.instructor_id != user.id:
                 raise serializers.ValidationError(
@@ -84,10 +55,7 @@ class AssignmentSerializer(serializers.ModelSerializer):
                     }
                 )
         else:
-            # ---- UPDATE ----
-            # Moving an existing assignment to another course would move every
-            # submission inside it, and would let an instructor "adopt"
-            # somebody else's work. It is simply not allowed.
+            # Moving an assignment would also move every submission inside it.
             new_course = attrs.get("course")
             if new_course is not None and new_course.pk != self.instance.course_id:
                 raise serializers.ValidationError(
@@ -98,19 +66,16 @@ class AssignmentSerializer(serializers.ModelSerializer):
 
 
 class SubmissionSerializer(serializers.ModelSerializer):
-    """
-    Input/output serializer for submissions.
+    """Input/output serializer for submissions.
 
-    Only "assignment" and "content" can be written. Everything else is
-    produced by the server or by the grading endpoint.
+    Only ``assignment`` and ``content`` are writable; identity comes from the
+    token and grade/feedback are changed through the grading endpoint.
     """
 
     assignment = serializers.PrimaryKeyRelatedField(
         queryset=Assignment.objects.all()
     )
 
-    # Read-only, exactly like Enrollment.student: the author of a submission is
-    # the person holding the token.
     student = serializers.PrimaryKeyRelatedField(read_only=True)
 
     student_username = serializers.CharField(
@@ -123,9 +88,8 @@ class SubmissionSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
-    # read_only=True is the first guard against self-grading: DRF removes
-    # these fields from validated_data, so a value in the request body can
-    # never reach the model through this serializer.
+    # Read-only fields are dropped from validated_data, so a request body
+    # cannot change them through this serializer.
     grade = serializers.IntegerField(read_only=True)
     feedback = serializers.CharField(read_only=True)
 
@@ -145,27 +109,11 @@ class SubmissionSerializer(serializers.ModelSerializer):
         read_only_fields = ["submitted_at"]
 
     def validate(self, attrs):
-        """
-        The full set of submission rules, checked in an order that produces
-        the most useful message:
-
-          1. the body must not name a student;
-          2. the body must not contain grade or feedback;
-          3. the caller must be a student;
-          4. an assignment cannot be moved after creation;
-          5. the student must be enrolled in the assignment's course;
-          6. one submission per student per assignment;
-          7. the deadline must not have passed;
-          8. a graded submission is frozen.
-
-        NOTE ON EMPTY CONTENT: DRF's CharField trims surrounding whitespace by
-        default, so "   " becomes "" and is rejected with "This field may not
-        be blank." before this method runs. No custom check is needed.
-        """
+        """Enforce identity, role, enrollment, uniqueness, deadline and grading rules."""
         request = self.context["request"]
         student = request.user
 
-        # ---- Rule 1: identity comes from the token ----
+        # Identity always comes from the token.
         if "student" in self.initial_data:
             raise serializers.ValidationError(
                 {
@@ -176,9 +124,7 @@ class SubmissionSerializer(serializers.ModelSerializer):
                 }
             )
 
-        # ---- Rule 2: students cannot grade themselves ----
-        # read_only already drops these fields, but silently dropping them
-        # would make a hand-written PATCH look successful. We fail loudly.
+        # Fail loudly instead of silently ignoring a self-grading attempt.
         if "grade" in self.initial_data or "feedback" in self.initial_data:
             raise serializers.ValidationError(
                 {
@@ -189,17 +135,14 @@ class SubmissionSerializer(serializers.ModelSerializer):
                 }
             )
 
-        # ---- Rule 3: only students submit ----
         if not student.is_student:
             raise serializers.ValidationError(
                 {"detail": "Only students can submit assignments."}
             )
 
         if self.instance is None:
-            # ================= CREATE =================
             assignment = attrs["assignment"]
 
-            # ---- Rule 5: enrollment ----
             enrolled = Enrollment.objects.filter(
                 student=student,
                 course=assignment.course,
@@ -214,7 +157,6 @@ class SubmissionSerializer(serializers.ModelSerializer):
                     }
                 )
 
-            # ---- Rule 6: one submission only ----
             already_submitted = Submission.objects.filter(
                 assignment=assignment,
                 student=student,
@@ -224,10 +166,8 @@ class SubmissionSerializer(serializers.ModelSerializer):
                     {"assignment": "You have already submitted this assignment."}
                 )
         else:
-            # ================= UPDATE =================
             assignment = self.instance.assignment
 
-            # ---- Rule 4: no moving ----
             new_assignment = attrs.get("assignment")
             if (
                 new_assignment is not None
@@ -237,7 +177,7 @@ class SubmissionSerializer(serializers.ModelSerializer):
                     {"assignment": "A submission cannot be moved to another assignment."}
                 )
 
-            # ---- Rule 8: grading freezes the answer ----
+            # A graded submission is final.
             if self.instance.grade is not None:
                 raise serializers.ValidationError(
                     {
@@ -248,9 +188,8 @@ class SubmissionSerializer(serializers.ModelSerializer):
                     }
                 )
 
-        # ---- Rule 7: deadline ----
-        # This applies to creating AND editing. Otherwise a student could send
-        # an empty answer before the deadline and rewrite it weeks later.
+        # Applies to creation and editing: an answer submitted before the
+        # deadline cannot be rewritten afterwards.
         if timezone.now() > assignment.deadline:
             raise serializers.ValidationError(
                 {"detail": "The deadline for this assignment has passed."}
@@ -259,24 +198,16 @@ class SubmissionSerializer(serializers.ModelSerializer):
         return attrs
 
     def create(self, validated_data):
-        """Attach the submission to the logged-in student and save it."""
         student = self.context["request"].user
         return Submission.objects.create(student=student, **validated_data)
 
 
 class GradeSubmissionSerializer(serializers.Serializer):
-    """
-    Input for POST /api/submissions/<id>/grade/.
+    """Input for the grading action.
 
-    WHY A PLAIN Serializer AND NOT A ModelSerializer?
-    Because this is not a "create a row" operation. It validates two values
-    and the view copies them onto an existing submission. A ModelSerializer
-    would invite extra writable fields (student, assignment, content) that
-    must NOT be changed while grading.
-
-    min_value / max_value give an instant 400 for 150 or -5. The CHECK
-    constraint in the database is the second layer, for anything that never
-    passes through this serializer at all.
+    A plain Serializer because grading updates two fields on an existing row
+    and must not expose student, assignment or content. ``min_value`` and
+    ``max_value`` provide a 400; the database constraint is the second layer.
     """
 
     grade = serializers.IntegerField(

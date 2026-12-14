@@ -6,11 +6,6 @@ class AccountsConfig(AppConfig):
     name = 'accounts'
 
     def ready(self):
-        # Importing the signals module connects the @receiver function in
-        # accounts/signals.py. The import must happen inside ready(): importing
-        # models before Django's app registry is ready raises
-        # AppRegistryNotReady.
-        #
-        # The noqa comment tells linters that the import is intentional even
-        # though the module name is not used directly.
+        # Connects the receivers in signals.py. The import must happen here,
+        # after the app registry is ready.
         from . import signals  # noqa: F401

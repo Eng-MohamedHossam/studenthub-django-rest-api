@@ -1,12 +1,4 @@
-"""
-Django admin registration for the assignments app.
-
-RESPONSIBILITY
---------------
-Make Assignment and Submission editable at /admin/. This is handy while
-demonstrating: you can show a grade appearing on a submission immediately
-after the grading endpoint is called.
-"""
+"""Django admin configuration for assignments and submissions."""
 
 from django.contrib import admin
 
@@ -29,9 +21,6 @@ class SubmissionAdmin(admin.ModelAdmin):
     """Admin list and form for submissions."""
 
     list_display = ("student", "assignment", "submitted_at", "grade")
-
-    # Filtering by "assignment" is genuinely useful during the demo: it shows
-    # all answers to one task. "submitted_at" lets you narrow by date.
     list_filter = ("assignment", "submitted_at")
 
     search_fields = (
@@ -42,5 +31,5 @@ class SubmissionAdmin(admin.ModelAdmin):
 
     list_select_related = ("student", "assignment")
 
-    # submitted_at is set by the database, so it must never be edited by hand.
+    # Set by the database; never editable by hand.
     readonly_fields = ("submitted_at",)

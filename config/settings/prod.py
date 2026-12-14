@@ -1,14 +1,8 @@
-"""
-PRODUCTION settings (PythonAnywhere).
+"""Production settings for PythonAnywhere.
 
-This file is loaded by config/wsgi.py, which is the entry point the
-PythonAnywhere web server calls. It is never used by manage.py on your
-laptop.
-
-The rule for this file: anything secret or machine-specific comes from an
-ENVIRONMENT VARIABLE, never from the source code. If a value is missing we
-stop immediately with a clear error, instead of starting with an insecure
-default that nobody notices.
+Loaded by ``config.wsgi.py``. Secrets and machine-specific values come from
+environment variables; a missing value stops start-up instead of falling back
+to an insecure default.
 """
 
 import os
@@ -19,23 +13,12 @@ from django.core.exceptions import ImproperlyConfigured
 from .base import *  # noqa: F401,F403
 
 
-# ---------------------------------------------------------------------------
-# Debugging must be off
-# ---------------------------------------------------------------------------
-# With DEBUG = False, Django shows a plain 500 page instead of a traceback
-# that would reveal source code, settings and SQL to visitors.
+# A plain 500 page keeps tracebacks, settings and SQL away from visitors.
 DEBUG = False
 
 
-# ---------------------------------------------------------------------------
-# Secret key (required)
-# ---------------------------------------------------------------------------
-# SECRET_KEY signs sessions, CSRF tokens and password-reset links. If it
-# leaks, an attacker can forge data your server trusts. It therefore lives
-# only in the server's environment (PythonAnywhere Web tab).
-#
-# To create one:
-#   python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"
+# SECRET_KEY signs sessions, CSRF tokens and password-reset links. A leaked
+# key lets an attacker forge data the server trusts.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured(
@@ -44,19 +27,12 @@ if not SECRET_KEY:
     )
 
 
-# ---------------------------------------------------------------------------
-# Allowed hostnames (required)
-# ---------------------------------------------------------------------------
-# Django rejects any request whose Host header is not in this list, which
-# prevents "Host header poisoning" attacks. The environment variable holds a
-# comma-separated list, for example:
-#   DJANGO_ALLOWED_HOSTS=yourname.pythonanywhere.com,www.yourname.pythonanywhere.com
+# Django rejects requests whose Host header is not listed here, which prevents
+# Host header poisoning. The variable holds a comma-separated list.
 ALLOWED_HOSTS = []
 hosts_from_environment = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
 
 for host in hosts_from_environment.split(","):
-    # .strip() removes the spaces around each hostname, and we skip empty
-    # entries so that a trailing comma cannot create a blank host.
     cleaned_host = host.strip()
     if cleaned_host:
         ALLOWED_HOSTS.append(cleaned_host)
@@ -67,25 +43,14 @@ if not ALLOWED_HOSTS:
     )
 
 
-# ---------------------------------------------------------------------------
-# Database
-# ---------------------------------------------------------------------------
-# SQLite is the default. PythonAnywhere's disk is persistent, so the file
-# survives code reloads and web-app restarts.
-#
-# DJANGO_DB_PATH is REQUIRED. There is deliberately no fallback to
-# <project>/db.sqlite3: a database inside the Git repository is easy to lose
-# during a fresh clone, a redeploy or "git clean". The path must also be
-# absolute; a relative path would resolve against the server's working
-# directory and could silently create a second, empty database.
-#
-# Example:
-#   DJANGO_DB_PATH=/home/USERNAME/studenthub-data/db.sqlite3
+# DJANGO_DB_PATH is required and must be absolute and outside the repository:
+# a database inside the repository is lost on a fresh clone, a redeploy or
+# "git clean", and a relative path resolves against the server's working
+# directory.
 DATABASES = {}
 
-# PostgreSQL is optional. PythonAnywhere offers it as a paid add-on, so a
-# free account keeps using SQLite below. Setting DB_ENGINE=postgresql (plus
-# the other DB_* variables) switches the project over without touching code.
+# PostgreSQL is an optional PythonAnywhere add-on. Setting DB_ENGINE=postgresql
+# switches the project over without code changes.
 if os.environ.get("DB_ENGINE") == "postgresql":
     database_settings = {
         "ENGINE": "django.db.backends.postgresql",
@@ -94,8 +59,7 @@ if os.environ.get("DB_ENGINE") == "postgresql":
         "PASSWORD": os.environ.get("DB_PASSWORD"),
         "HOST": os.environ.get("DB_HOST"),
         "PORT": os.environ.get("DB_PORT", "5432"),
-        # Keep database connections alive for 60 seconds so that not every
-        # request pays the cost of opening a new connection.
+        # Reuse connections for 60 seconds instead of reconnecting per request.
         "CONN_MAX_AGE": 60,
     }
 
@@ -126,11 +90,8 @@ else:
             f"Got: {sqlite_path!r}"
         )
 
-    # An absolute path can still point inside the repository (for example
-    # <project>/db.sqlite3). Reject that too: a database stored next to the
-    # code is deleted by a fresh clone, by "git clean", or by a redeploy that
-    # replaces the project folder. resolve() normalises ".." segments and
-    # symlinks first, so ".." tricks cannot escape the check.
+    # resolve() normalises ".." segments and symlinks before the containment
+    # check, so a path cannot escape it.
     resolved_sqlite_path = Path(sqlite_path).resolve()
     resolved_base_dir = Path(BASE_DIR).resolve()
 
@@ -149,33 +110,22 @@ else:
     }
 
 
-# ---------------------------------------------------------------------------
-# Static files
-# ---------------------------------------------------------------------------
-# "manage.py collectstatic" copies the admin's CSS/JS into STATIC_ROOT
-# (defined in base.py as <project>/staticfiles). On PythonAnywhere you then
-# map the URL /static/ to that folder in the Web tab.
-# (No action needed here: the inherited STATIC_ROOT is already correct.)
+# Static files are collected into the inherited STATIC_ROOT and mapped to
+# /static/ in the PythonAnywhere Web tab.
 
 
-# ---------------------------------------------------------------------------
-# Security hardening
-# ---------------------------------------------------------------------------
-# PythonAnywhere terminates HTTPS for us and forwards the original protocol
-# in the X-Forwarded-Proto header. This line teaches Django to trust it, so
-# request.is_secure() reports the truth.
+# PythonAnywhere terminates HTTPS and forwards the original protocol in
+# X-Forwarded-Proto, so request.is_secure() reports the truth.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-# Cookies are only sent over HTTPS, so a stolen cookie cannot be replayed on
-# a plain HTTP connection.
+# Cookies are only sent over HTTPS.
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 
-# Stop browsers from guessing file types, and refuse to be embedded in an
-# iframe on another site.
+# Do not let browsers guess file types or embed the site in an iframe.
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
-# We intentionally do NOT set SECURE_SSL_REDIRECT here. PythonAnywhere has a
-# "Force HTTPS" switch in the Web tab; enabling the redirect in both places
-# can cause a redirect loop behind the proxy. Use the hosting switch.
+# SECURE_SSL_REDIRECT is intentionally unset: PythonAnywhere's "Force HTTPS"
+# switch handles it, and enabling both can cause a redirect loop behind the
+# proxy.
