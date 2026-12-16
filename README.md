@@ -6,17 +6,6 @@ project: every app has one responsibility, the permission rules are explicit,
 and the API documentation is generated from the same code that serves the
 requests.
 
-## Live Deployment
-
-The API is deployed and available online.
-
-| Resource | URL |
-|---|---|
-| Swagger UI | <https://mohamed0hossam.pythonanywhere.com/api/docs/> |
-| Django admin | <https://mohamed0hossam.pythonanywhere.com/admin/> |
-
-The live site runs the production settings described below, on Python 3.11 with
-SQLite. Administrator credentials are not included in this repository.
 
 ## Documentation
 
